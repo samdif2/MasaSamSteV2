@@ -327,6 +327,84 @@ export const api = {
   },
 
   // ==========================================
+  // ELENCO PARTITE TSV (tabella 'elenco_partite_tsv', id = 'global')
+  // ==========================================
+
+  /**
+   * Legge la colonna `contenuto_tsv` dal record globale (`id = 'global'`) di `public.elenco_partite_tsv`
+   */
+  async getElencoPartiteTsv(): Promise<{ found: boolean; contenutoTsv: string }> {
+    const client = getSupabaseClient();
+    if (!client) {
+      throw new Error("Supabase non configurato.");
+    }
+
+    const { data, error } = await client
+      .from("elenco_partite_tsv")
+      .select("contenuto_tsv")
+      .eq("id", "global")
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`Errore lettura elenco_partite_tsv: ${error.message}`);
+    }
+
+    if (!data) {
+      return { found: false, contenutoTsv: "" };
+    }
+
+    return {
+      found: true,
+      contenutoTsv: typeof data.contenuto_tsv === "string" ? data.contenuto_tsv : "",
+    };
+  },
+
+  /**
+   * Aggiorna o inserisce (`upsert` con fallback `update`/`insert` su `id = 'global'`)
+   * la colonna `contenuto_tsv` in `public.elenco_partite_tsv`
+   */
+  async saveElencoPartiteTsv(contenutoTsv: string): Promise<void> {
+    const client = getSupabaseClient();
+    if (!client) {
+      throw new Error("Supabase non configurato.");
+    }
+
+    const payload = {
+      id: "global",
+      contenuto_tsv: contenutoTsv,
+    };
+
+    let { error } = await client
+      .from("elenco_partite_tsv")
+      .upsert(payload, { onConflict: "id" });
+
+    if (error) {
+      const { data: existing } = await client
+        .from("elenco_partite_tsv")
+        .select("id")
+        .eq("id", "global")
+        .maybeSingle();
+
+      if (existing) {
+        const u = await client
+          .from("elenco_partite_tsv")
+          .update({ contenuto_tsv: contenutoTsv })
+          .eq("id", "global");
+        error = u.error;
+      } else {
+        const i = await client
+          .from("elenco_partite_tsv")
+          .insert(payload);
+        error = i.error;
+      }
+    }
+
+    if (error) {
+      throw new Error(`Errore salvataggio elenco_partite_tsv: ${error.message}`);
+    }
+  },
+
+  // ==========================================
   // PARTITE (tabella 'partite')
   // ==========================================
 
@@ -348,9 +426,6 @@ export const api = {
     return Array.isArray(data) ? data : [];
   },
 
-  /**
-   * Sincronizza l'intero elenco partite su Supabase nella tabella 'partite'
-   */
   /**
    * Sincronizza l'intero elenco partite su Supabase nella tabella 'partite'
    */

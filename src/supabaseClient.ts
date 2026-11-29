@@ -3,6 +3,10 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 export const SUPABASE_URL_STORAGE_KEY = 'supabase_url';
 export const SUPABASE_KEY_STORAGE_KEY = 'supabase_key';
 
+export const DEFAULT_SUPABASE_URL = 'https://sxjnvhztmtzyecnltumx.supabase.co';
+export const DEFAULT_SUPABASE_ANON_KEY =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InN4am52aHp0bXR6eWVjbmx0dW14Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMzNTA3NjIsImV4cCI6MjEwODkyNjc2Mn0.j85SpqMQ2ZyxUZNkg_8ximPl8xjWS_BpdrIBadVMDVk';
+
 let cachedClient: SupabaseClient | null = null;
 let lastUsedUrl = '';
 let lastUsedKey = '';
@@ -13,23 +17,24 @@ export interface SupabaseCredentials {
 }
 
 /**
- * Legge dinamicamente le credenziali di Supabase dal localStorage del browser.
+ * Legge dinamicamente le credenziali di Supabase dal localStorage del browser,
+ * usando come fallback predefinito la configurazione del progetto Supabase attivo.
  */
 export function getSupabaseConfig(): SupabaseCredentials {
   try {
     if (typeof window === 'undefined' || !window.localStorage) {
-      return { url: '', key: '' };
+      return { url: DEFAULT_SUPABASE_URL, key: DEFAULT_SUPABASE_ANON_KEY };
     }
-    const url = (localStorage.getItem(SUPABASE_URL_STORAGE_KEY) || '').trim();
-    const key = (localStorage.getItem(SUPABASE_KEY_STORAGE_KEY) || '').trim();
+    const url = (localStorage.getItem(SUPABASE_URL_STORAGE_KEY) || '').trim() || DEFAULT_SUPABASE_URL;
+    const key = (localStorage.getItem(SUPABASE_KEY_STORAGE_KEY) || '').trim() || DEFAULT_SUPABASE_ANON_KEY;
     return { url, key };
   } catch {
-    return { url: '', key: '' };
+    return { url: DEFAULT_SUPABASE_URL, key: DEFAULT_SUPABASE_ANON_KEY };
   }
 }
 
 /**
- * Verifica se Supabase è configurato con URL e chiave validi nel localStorage.
+ * Verifica se Supabase è configurato con URL e chiave validi.
  */
 export function isSupabaseConfigured(): boolean {
   const { url, key } = getSupabaseConfig();

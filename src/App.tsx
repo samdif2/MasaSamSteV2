@@ -4,10 +4,8 @@ import autoTable from 'jspdf-autotable';
 import {
   api,
   mapRowToSession,
-  formatPartiteToTSV,
   type MasanielloSession,
   type SessionState,
-  type PartitaItem,
 } from './lib/api';
 import { PWAInstallButton } from './pwa/PWAInstallButton';
 import {
@@ -802,7 +800,7 @@ export default function App() {
     }
   });
 
-  // Elenco partite raw text (persisted across pages and browser sessions)
+  // Elenco partite raw text (sincronizzato con tabella Supabase public.elenco_partite_tsv id='global', con cache locale)
   const [matchesListText, setMatchesListText] = useState<string>(() => {
     try {
       return localStorage.getItem(MATCHES_LIST_STORAGE_KEY) || '';
@@ -810,6 +808,11 @@ export default function App() {
       return '';
     }
   });
+  const [tsvSyncError, setTsvSyncError] = useState<string>('');
+  const latestMatchesListTextRef = useRef<string>(matchesListText);
+  latestMatchesListTextRef.current = matchesListText;
+  const tsvSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tsvSavePendingRef = useRef<boolean>(false);
 
   // Popup modal state: target event index for match import (null when modal is closed)
   const [importTargetIndex, setImportTargetIndex] = useState<number | null>(null);
@@ -1027,40 +1030,31 @@ export default function App() {
     );
     const blockToAppend = tsvLines.join('\n');
 
-    setMatchesListText((prev) => {
-      if (!prev || prev.trim().length === 0) {
-        return blockToAppend;
-      }
-      const needsNewline = !prev.endsWith('\n') && !prev.endsWith('\r\n');
-      return needsNewline ? `${prev}\n${blockToAppend}` : `${prev}${blockToAppend}`;
-    });
+    const currentText = latestMatchesListTextRef.current;
+    const nextText =
+      !currentText || currentText.trim().length === 0
+        ? blockToAppend
+        : !currentText.endsWith('\n') && !currentText.endsWith('\r\n')
+        ? `${currentText}\n${blockToAppend}`
+        : `${currentText}${blockToAppend}`;
+
+    updateMatchesListText(nextText, true);
 
     setMatchesViewTab('table');
     setCurrentPage('elenco_partite');
   };
 
-  // Funzione per copiare i dati della singola partita in formato TSV con un TAB reale tra i campi
+  // Funzione per copiare esclusivamente il testo del campo partita/squadre nell'Elenco Partite
   const handleCopyMatchTSV = async (m: ParsedMatchItem) => {
-    const prob = m.probabilityRaw || (m.probability !== null ? `${m.probability.toFixed(1)}%` : '');
-    const oddsStr = m.odds ? m.odds.toFixed(2) : '';
-    const timeStr = m.time && m.time !== '--:--' ? m.time : '';
-    const tsvLine = [
-      m.date || '',
-      timeStr,
-      m.market || '',
-      prob,
-      m.match || '',
-      m.competition || '',
-      oddsStr,
-      m.valueEdge || '',
-    ].join('\t');
+    const matchText = (m.match || '').trim();
+    if (!matchText) return;
 
     try {
       if (navigator?.clipboard?.writeText) {
-        await navigator.clipboard.writeText(tsvLine);
+        await navigator.clipboard.writeText(matchText);
       } else {
         const textarea = document.createElement('textarea');
-        textarea.value = tsvLine;
+        textarea.value = matchText;
         textarea.style.position = 'fixed';
         textarea.style.opacity = '0';
         document.body.appendChild(textarea);
@@ -1073,38 +1067,24 @@ export default function App() {
         setCopiedMatchId((prev) => (prev === m.id ? null : prev));
       }, 1500);
     } catch (err) {
-      console.error('Failed to copy match TSV:', err);
+      console.error('Failed to copy match text:', err);
     }
   };
 
   // Stato feedback copia per la singola partita nella progressione attiva
   const [copiedEventId, setCopiedEventId] = useState<number | null>(null);
 
-  // Funzione per copiare i dati della singola partita del Masaniello attivo negli appunti
+  // Funzione per copiare esclusivamente il testo del campo partita/squadre del Masaniello attivo negli appunti
   const copyEventMatch = async (ev: MasanielloEvent & { rawLine?: string }) => {
-    const prob = ev.probabilityRaw || (ev.probability !== null && ev.probability !== undefined ? `${ev.probability.toFixed(1)}%` : '');
-    const oddsStr = ev.odds ? ev.odds.toFixed(2) : '';
-    const timeStr = ev.time && ev.time !== '--:--' ? ev.time : '';
-    const valueEdgeStr = calculateEventValueEdge(ev.probability, ev.odds);
-    const dateStr = formatDateShort(ev.date);
-
-    const tsvLine = ev.rawLine || [
-      dateStr || '',
-      timeStr,
-      ev.market || '',
-      prob,
-      ev.match || '',
-      ev.competition || '',
-      oddsStr,
-      valueEdgeStr || '',
-    ].join('\t');
+    const matchText = (ev.match || '').trim();
+    if (!matchText) return;
 
     try {
       if (navigator?.clipboard?.writeText) {
-        await navigator.clipboard.writeText(tsvLine);
+        await navigator.clipboard.writeText(matchText);
       } else {
         const textarea = document.createElement('textarea');
-        textarea.value = tsvLine;
+        textarea.value = matchText;
         textarea.style.position = 'fixed';
         textarea.style.opacity = '0';
         document.body.appendChild(textarea);
@@ -1117,7 +1097,7 @@ export default function App() {
         setCopiedEventId((prev) => (prev === ev.id ? null : prev));
       }, 1500);
     } catch (err) {
-      console.error('Failed to copy event data:', err);
+      console.error('Failed to copy event match text:', err);
     }
   };
 
@@ -1254,7 +1234,7 @@ export default function App() {
     config,
     events,
     roundStakes,
-    matchesListText,
+    matchesListText: '',
   });
 
   const applyRemoteState = (state: SessionState, remoteTitle?: string | null) => {
@@ -1272,7 +1252,6 @@ export default function App() {
     if (state.config) setConfig(state.config);
     if (Array.isArray(state.events) && state.events.length > 0) setEvents(state.events as MasanielloEvent[]);
     if (typeof state.roundStakes === 'boolean') setRoundStakes(state.roundStakes);
-    if (typeof state.matchesListText === 'string') setMatchesListText(state.matchesListText);
   };
 
   const adoptCode = (code: string) => {
@@ -1355,11 +1334,6 @@ export default function App() {
         throw new Error(`Errore Supabase (masanielli): ${upsertError.message}`);
       }
 
-      // 2. Sincronizzazione della tabella 'partite' se presente testo partite
-      if (stateToSave.matchesListText && stateToSave.matchesListText.trim()) {
-        await syncPartiteToSupabase(stateToSave.matchesListText);
-      }
-
       lastSyncedJsonRef.current = json;
       setLastSyncedAt(now);
       setSyncStatus('saved');
@@ -1439,77 +1413,70 @@ export default function App() {
     }
   };
 
-  // Lettura diretta dalla tabella 'partite' di Supabase
-  const loadPartiteFromSupabase = async () => {
-    const client = getSupabaseClient();
-    if (!client) return;
+  // Lettura diretta dalla tabella dedicata `public.elenco_partite_tsv` (id = 'global', colonna `contenuto_tsv`)
+  const loadElencoPartiteTsvFromSupabase = async () => {
+    if (tsvSavePendingRef.current) return;
     try {
-      const { data, error } = await client
-        .from('partite')
-        .select('*');
-
-      if (error) {
-        console.warn('[Supabase partite] Errore lettura partite:', error.message);
-        return;
-      }
-
-      if (Array.isArray(data) && data.length > 0) {
-        const tsv = formatPartiteToTSV(data);
-        if (tsv.trim()) {
-          setMatchesListText(tsv);
-          try { localStorage.setItem(MATCHES_LIST_STORAGE_KEY, tsv); } catch { /* ignore */ }
-        }
+      const { found, contenutoTsv } = await api.getElencoPartiteTsv();
+      if (tsvSavePendingRef.current) return;
+      setTsvSyncError('');
+      if (found) {
+        latestMatchesListTextRef.current = contenutoTsv;
+        setMatchesListText(contenutoTsv);
+        try { localStorage.setItem(MATCHES_LIST_STORAGE_KEY, contenutoTsv); } catch { /* ignore */ }
       }
     } catch (err) {
-      console.warn('[Supabase partite] Lettura non riuscita:', err);
+      const msg = err instanceof Error ? err.message : 'Errore lettura elenco partite da Supabase.';
+      console.warn('[Supabase elenco_partite_tsv] Lettura non riuscita:', msg);
+      setTsvSyncError(msg);
     }
   };
 
-  // Inserimento e sincronizzazione diretta nella tabella 'partite' di Supabase
-  const syncPartiteToSupabase = async (tsvText: string) => {
-    const client = getSupabaseClient();
-    if (!client) return;
-    const items = parseMatchesList(tsvText);
-    if (items.length === 0) return;
-
-    const rows: PartitaItem[] = items.map(m => ({
-      data: m.date || '',
-      ora: m.time || '',
-      segno: m.market || '',
-      probabilita: m.probabilityRaw || (m.probability ? `${m.probability.toFixed(1)}%` : ''),
-      partita: m.match || '',
-      competizione: m.competition || '',
-      quota: Number(m.odds) || 1.60,
-      value_edge: m.valueEdge || '',
-      raw_line: m.rawLine || '',
-    }));
-
+  // Salvataggio diretto su `public.elenco_partite_tsv` (id = 'global', colonna `contenuto_tsv`)
+  const saveElencoPartiteTsvToSupabase = async (tsvText: string) => {
     try {
-      try {
-        await client.from('partite').delete().gte('id', 0);
-      } catch { /* ignore */ }
-      const { error } = await client.from('partite').insert(rows);
-      if (error) {
-        console.warn('[Supabase partite] Errore inserimento righe:', error.message);
-      }
+      await api.saveElencoPartiteTsv(tsvText);
+      setTsvSyncError('');
     } catch (err) {
-      console.warn('[Supabase partite] Inserimento non riuscito:', err);
+      const msg = err instanceof Error ? err.message : 'Errore salvataggio elenco partite su Supabase.';
+      console.warn('[Supabase elenco_partite_tsv] Salvataggio non riuscito:', msg);
+      setTsvSyncError(msg);
+    } finally {
+      if (tsvSaveTimerRef.current === null) {
+        tsvSavePendingRef.current = false;
+      }
     }
   };
 
-  // Cancellazione diretta di una singola partita dalla tabella 'partite' di Supabase
-  const deletePartitaFromSupabase = async (matchName: string, rawLine?: string) => {
-    const client = getSupabaseClient();
-    if (!client || !matchName) return;
+  // Aggiorna lo stato locale + cache e sincronizza `public.elenco_partite_tsv`
+  const updateMatchesListText = (nextText: string, immediate = false) => {
+    latestMatchesListTextRef.current = nextText;
+    setMatchesListText(nextText);
     try {
-      const { error } = await client.from('partite').delete().eq('partita', matchName);
-      if (error && rawLine) {
-        try {
-          await client.from('partite').delete().eq('raw_line', rawLine);
-        } catch { /* ignore */ }
-      }
-    } catch (err) {
-      console.warn('[Supabase partite] Errore cancellazione partita:', err);
+      localStorage.setItem(MATCHES_LIST_STORAGE_KEY, nextText);
+    } catch { /* ignore */ }
+
+    tsvSavePendingRef.current = true;
+    if (tsvSaveTimerRef.current) {
+      clearTimeout(tsvSaveTimerRef.current);
+      tsvSaveTimerRef.current = null;
+    }
+
+    if (immediate) {
+      void saveElencoPartiteTsvToSupabase(nextText);
+    } else {
+      tsvSaveTimerRef.current = setTimeout(() => {
+        tsvSaveTimerRef.current = null;
+        void saveElencoPartiteTsvToSupabase(latestMatchesListTextRef.current);
+      }, 600);
+    }
+  };
+
+  const flushPendingTsvSave = () => {
+    if (tsvSaveTimerRef.current) {
+      clearTimeout(tsvSaveTimerRef.current);
+      tsvSaveTimerRef.current = null;
+      void saveElencoPartiteTsvToSupabase(latestMatchesListTextRef.current);
     }
   };
 
@@ -1530,7 +1497,7 @@ export default function App() {
       if (!data) throw new Error(`Codice "${syncCode}" non trovato in Supabase`);
 
       applySession(mapRowToSession(data));
-      await loadPartiteFromSupabase();
+      await loadElencoPartiteTsvFromSupabase();
     } catch (err) {
       setSyncStatus('error');
       setSyncError(err instanceof Error ? err.message : 'Errore di sincronizzazione');
@@ -1609,7 +1576,7 @@ export default function App() {
         setSyncStatus('idle');
       }
 
-      await loadPartiteFromSupabase();
+      await loadElencoPartiteTsvFromSupabase();
     } catch (err) {
       setSyncStatus('error');
       setSyncError(err instanceof Error ? err.message : 'Errore nel ricaricamento dei dati da Supabase');
@@ -1659,10 +1626,13 @@ export default function App() {
     document.title = 'Masa SamSte v2';
   }, []);
 
-  // Load on mount: recupero dati da Supabase con fallback a localStorage
+  // Load on mount: recupero dati da Supabase (masanielli + elenco_partite_tsv indipendente) con fallback a localStorage
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      // Carica sempre il record globale TSV in modo indipendente dai Masanielli
+      void loadElencoPartiteTsvFromSupabase();
+
       const urlCode = new URLSearchParams(window.location.search).get('code')?.trim().toUpperCase() || '';
       let storedCode = '';
       try { storedCode = localStorage.getItem(SYNC_CODE_KEY) || ''; } catch { /* ignore */ }
@@ -1693,7 +1663,6 @@ export default function App() {
           if (row) {
             applySession(mapRowToSession(row));
             hydratedRef.current = true;
-            await loadPartiteFromSupabase();
             return;
           }
           setSyncStatus('idle');
@@ -1728,14 +1697,20 @@ export default function App() {
     return () => { cancelled = true; };
   }, []);
 
-  // Auto-save su Supabase (debounced) e copia offline locale
+  // Carica elenco_partite_tsv quando si apre la sezione Partite o Mod.Elenco
+  useEffect(() => {
+    if (currentPage === 'elenco_partite') {
+      void loadElencoPartiteTsvFromSupabase();
+    }
+  }, [currentPage, matchesViewTab]);
+
+  // Auto-save Masaniello su Supabase (debounced) e copia offline locale (indipendente da matchesListText)
   useEffect(() => {
     if (!hydratedRef.current || events.length === 0) return;
     const state = currentState();
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ config, events, roundStakes }));
       localStorage.setItem(ROUND_STAKES_KEY, String(roundStakes));
-      localStorage.setItem(MATCHES_LIST_STORAGE_KEY, matchesListText);
       localStorage.setItem(TITLE_STORAGE_KEY, title);
     } catch {
       // storage quota
@@ -1745,12 +1720,14 @@ export default function App() {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => { saveNow(state, syncCode, title); }, 1200);
     return () => { if (saveTimerRef.current) clearTimeout(saveTimerRef.current); };
-  }, [config, events, roundStakes, matchesListText, syncCode, title]);
+  }, [config, events, roundStakes, syncCode, title]);
 
   // When tab becomes visible, sincronizza con l'ultima versione di Supabase
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState !== 'visible' || !syncCode || !hydratedRef.current) return;
+      if (document.visibilityState !== 'visible' || !hydratedRef.current) return;
+      void loadElencoPartiteTsvFromSupabase();
+      if (!syncCode) return;
       if (JSON.stringify(currentState()) !== lastSyncedJsonRef.current) return;
       const client = getSupabaseClient();
       if (!client) return;
@@ -2086,14 +2063,7 @@ export default function App() {
     });
 
     const newText = remainingLines.join('\n');
-    setMatchesListText(newText);
-    try {
-      localStorage.setItem(MATCHES_LIST_STORAGE_KEY, newText);
-    } catch {
-      // quota
-    }
-    syncPartiteToSupabase(newText);
-    saveNow({ ...currentState(), matchesListText: newText });
+    updateMatchesListText(newText, true);
     setShowDeleteBeforeModal(false);
   };
 
@@ -2132,16 +2102,7 @@ export default function App() {
     });
 
     const newText = remainingLines.join('\n');
-    setMatchesListText(newText);
-    try {
-      localStorage.setItem(MATCHES_LIST_STORAGE_KEY, newText);
-    } catch { /* ignore */ }
-
-    // Elimina la riga direttamente da Supabase tabella 'partite'
-    deletePartitaFromSupabase(targetItem.match, targetItem.rawLine);
-
-    // Salva automaticamente nel database online per mantenere la sincronizzazione completa
-    saveNow({ ...currentState(), matchesListText: newText });
+    updateMatchesListText(newText, true);
   };
 
 
@@ -2214,13 +2175,13 @@ export default function App() {
 
     setShowResetModal(false);
 
-    // Salva immediatamente il nuovo Masaniello nel database
+    // Salva immediatamente il nuovo Masaniello nel database (senza toccare public.elenco_partite_tsv)
     const newState: SessionState = {
       title: newTitle,
       config: defaultConf,
       events: newEvents,
       roundStakes,
-      matchesListText,
+      matchesListText: '',
     };
     saveNow(newState, newCode, newTitle);
   };
@@ -3962,13 +3923,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    setMatchesListText('');
-                    try { localStorage.setItem(MATCHES_LIST_STORAGE_KEY, ''); } catch { /* ignore */ }
-                    const client = getSupabaseClient();
-                    if (client) {
-                      client.from('partite').delete().gte('id', 0).then(() => {}, () => {});
-                    }
-                    saveNow({ ...currentState(), matchesListText: '' });
+                    updateMatchesListText('', true);
                   }}
                   className="text-xs sm:text-sm bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 font-medium px-3 py-1.5 rounded-lg flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
                   title="Azzera tutto il campo elenco partite"
@@ -3978,6 +3933,23 @@ export default function App() {
                 </button>
               </div>
             </div>
+
+            {tsvSyncError && (
+              <div className="p-3 rounded-lg bg-rose-950/50 border border-rose-800/60 text-rose-200 text-xs flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span className="truncate">{tsvSyncError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTsvSyncError('')}
+                  className="text-rose-300 hover:text-white p-0.5 cursor-pointer shrink-0"
+                  title="Chiudi avviso"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
 
             {matchesViewTab === 'table' ? (
               parsedMatches.length > 0 ? (
@@ -4045,19 +4017,13 @@ export default function App() {
                                 ({m.competition})
                               </span>
                             )}
-                            {colorInfo.isInMasaniello && (
-                              <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-red-400 bg-red-950/80 border border-red-800/60 px-1.5 py-0.5 rounded shadow-sm">
-                                Nel Masaniello
-                              </span>
-                            )}
-
                             {/* Azioni Copia ed Elimina per il menu Elenco Partite */}
                             <div className="flex items-center gap-1 ml-auto sm:ml-2 shrink-0">
                               <button
                                 type="button"
                                 onClick={() => handleCopyMatchTSV(m)}
                                 className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition-colors cursor-pointer"
-                                title={`Copia "${m.match}" in formato TSV`}
+                                title={`Copia "${m.match}"`}
                               >
                                 {copiedMatchId === m.id ? (
                                   <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -4103,7 +4069,8 @@ export default function App() {
               <div className="space-y-3">
                 <textarea
                   value={matchesListText}
-                  onChange={(e) => setMatchesListText(e.target.value)}
+                  onChange={(e) => updateMatchesListText(e.target.value, false)}
+                  onBlur={flushPendingTsvSave}
                   placeholder={`17/10/2026\t18:00\tO2.5\t67.5%\tLille - Le Havre\tLigue 1 (Francia)\t1.75\t+4.2%\n17/10/2026\t20:45\t1\t65.0%\tInter - Roma\tSerie A (Italia)\t1.65\t+3.1%\n18/10/2026\t15:00\tU2.5\t63.0%\tMonza - Genoa\tSerie A (Italia)\t1.80\t+1.5%\n18/10/2026\t17:30\tO2.5\t69.2%\tBayern Monaco - Dortmund\tBundesliga (Germania)\t1.55\t+5.8%\n18/10/2026\t21:00\tO1.5\t60.5%\tReal Madrid - Barcellona\tLaLiga (Spagna)\t1.40\t-1.0%`}
                   rows={20}
                   className="w-full min-h-[480px] bg-slate-950/80 border border-slate-800 rounded-xl p-4 font-mono text-xs sm:text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors resize-y leading-relaxed"
