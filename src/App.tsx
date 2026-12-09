@@ -31,6 +31,7 @@ import {
   Percent,
   Layers,
   ChevronRight,
+  ChevronDown,
   RefreshCw,
   FileCode,
   ClipboardList,
@@ -777,6 +778,7 @@ export default function App() {
   const [events, setEvents] = useState<MasanielloEvent[]>([]);
   const [showResetModal, setShowResetModal] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [isParamsExpanded, setIsParamsExpanded] = useState(true);
 
   // Round stakes toggle state (persisted, default true / switch ON)
   const [roundStakes, setRoundStakes] = useState<boolean>(() => {
@@ -2962,63 +2964,79 @@ export default function App() {
         <main className="flex-1 max-w-7xl mx-auto w-full p-4 sm:p-6 lg:p-8 space-y-6">
         {/* Section A: Config Form Panel */}
         <section className="bg-slate-900 border border-slate-800 rounded-xl p-5 sm:p-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
-            <div>
-              <div className="flex items-center gap-3">
-                <h2 className="text-base font-semibold text-white flex items-center gap-2">
-                  <Target className="w-4 h-4 text-blue-400" />
-                  Parametri Masaniello
-                </h2>
-                {isProgressionActive && (
-                  <span className="text-[11px] font-semibold text-amber-300 bg-amber-950/70 border border-amber-600/50 px-2.5 py-0.5 rounded-md flex items-center gap-1 shadow-xs">
-                    <Lock className="w-3 h-3 text-amber-400" />
-                    Progressione in corso: Parametri bloccati
-                  </span>
+          <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${isParamsExpanded ? 'mb-5' : ''}`}>
+            <div className="flex items-start justify-between gap-3 flex-1">
+              <div>
+                <div className="flex items-center flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setIsParamsExpanded((prev) => !prev)}
+                    className="text-base font-semibold text-white flex items-center gap-2 hover:text-blue-300 transition-colors cursor-pointer text-left"
+                    aria-expanded={isParamsExpanded}
+                    title={isParamsExpanded ? 'Comprimi Parametri Masaniello' : 'Espandi Parametri Masaniello'}
+                  >
+                    <Target className="w-4 h-4 text-blue-400 shrink-0" />
+                    <span>Parametri Masaniello</span>
+                    {isParamsExpanded ? (
+                      <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                    ) : (
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    )}
+                  </button>
+                  {isProgressionActive && (
+                    <span className="text-[11px] font-semibold text-amber-300 bg-amber-950/70 border border-amber-600/50 px-2.5 py-0.5 rounded-md flex items-center gap-1 shadow-xs">
+                      <Lock className="w-3 h-3 text-amber-400" />
+                      Progressione in corso: Parametri bloccati
+                    </span>
+                  )}
+                </div>
+                {isParamsExpanded && !isProgressionActive && (
+                  <p className="text-xs text-slate-400 mt-1">
+                    Definisci il capitale da investire e la strategia di rendimento prima di avviare le giocate.
+                  </p>
                 )}
               </div>
-              <p className="text-xs text-slate-400 mt-1">
-                {isProgressionActive
-                  ? "La progressione è già iniziata (ci sono partite con esito V o P). I parametri non possono essere modificati durante la progressione."
-                  : "Definisci il capitale da investire e la strategia di rendimento prima di avviare le giocate."}
-              </p>
             </div>
             
-            <div className="flex items-center gap-3">
-              {/* Controllo Interruttore Importi arrotondati */}
-              <div className="flex items-center gap-2">
-                <label
-                  htmlFor="round-stakes-toggle"
-                  className={`text-xs font-medium select-none flex items-center gap-2 ${
-                    isProgressionActive ? 'text-slate-500 cursor-not-allowed' : 'text-slate-300 cursor-pointer'
-                  }`}
-                >
-                  <span>Arrotonda</span>
-                </label>
-                <button
-                  id="round-stakes-toggle"
-                  type="button"
-                  role="switch"
-                  disabled={isProgressionActive}
-                  aria-checked={roundStakes}
-                  onClick={() => !isProgressionActive && setRoundStakes(!roundStakes)}
-                  className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-slate-900 ${
-                    isProgressionActive ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
-                  } ${
-                    roundStakes ? 'bg-blue-600' : 'bg-slate-700'
-                  }`}
-                >
-                  <span className="sr-only">Importi arrotondati</span>
-                  <span
-                    aria-hidden="true"
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      roundStakes ? 'translate-x-5' : 'translate-x-0'
+            {isParamsExpanded && (
+              <div className="flex items-center gap-3">
+                {/* Controllo Interruttore Importi arrotondati */}
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="round-stakes-toggle"
+                    className={`text-xs font-medium select-none flex items-center gap-2 ${
+                      isProgressionActive ? 'text-slate-500 cursor-not-allowed' : 'text-slate-300 cursor-pointer'
                     }`}
-                  />
-                </button>
+                  >
+                    <span>Arrotonda</span>
+                  </label>
+                  <button
+                    id="round-stakes-toggle"
+                    type="button"
+                    role="switch"
+                    disabled={isProgressionActive}
+                    aria-checked={roundStakes}
+                    onClick={() => !isProgressionActive && setRoundStakes(!roundStakes)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-slate-900 ${
+                      isProgressionActive ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+                    } ${
+                      roundStakes ? 'bg-blue-600' : 'bg-slate-700'
+                    }`}
+                  >
+                    <span className="sr-only">Importi arrotondati</span>
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                        roundStakes ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
+          {isParamsExpanded && (
           <form onSubmit={handleGenerate} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-400 mb-1.5">
@@ -3104,6 +3122,7 @@ export default function App() {
               </button>
             </div>
           </form>
+          )}
         </section>
 
         {/* Section B: Key Metric Summary Cards */}
@@ -3232,9 +3251,6 @@ export default function App() {
                 <Layers className="w-4 h-4 text-blue-400" />
                 Tabella Partite & Gestione Eventi
               </h2>
-              <p className="text-xs text-slate-400">
-                Inserisci quota e dettagli partita. La puntata consigliata si aggiorna dinamicamente in tempo reale.
-              </p>
             </div>
             <div className="flex items-center gap-3">
               <div className="text-xs text-slate-400 flex items-center gap-3">
@@ -4013,7 +4029,7 @@ export default function App() {
                               {m.match}
                             </span>
                             {m.competition && (
-                              <span className="hidden md:inline text-[11px] text-slate-500 truncate max-w-[180px]">
+                              <span className="hidden md:inline portrait:hidden text-[11px] text-slate-500 truncate max-w-[180px]">
                                 ({m.competition})
                               </span>
                             )}
@@ -4050,6 +4066,14 @@ export default function App() {
                               {m.odds.toFixed(2)}
                             </span>
                           </div>
+                        </div>
+
+                        {/* Riga 3 (visualizzazione verticale smartphone o tablet): Campionato e Nazione */}
+                        <div className="mt-1.5 text-[11px] text-slate-400 flex md:hidden portrait:flex items-center gap-1.5 min-w-0">
+                          <span className="text-slate-500 shrink-0">Campionato:</span>
+                          <span className={`truncate ${colorInfo.isInMasaniello ? 'text-red-300/90' : 'text-slate-300'}`}>
+                            {m.competition || 'Non specificato'}
+                          </span>
                         </div>
                       </div>
                     );
