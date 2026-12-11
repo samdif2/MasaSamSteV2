@@ -3900,7 +3900,15 @@ export default function App() {
       ) : (
         <PalinsestoView
           onInsertMatchesTsv={(tsv) => {
-            updateMatchesListText(tsv, true);
+            const currentText = latestMatchesListTextRef.current || '';
+            const trimmedExisting = currentText.replace(/[\r\n]+$/, '');
+            const cleanedNewTsv = (tsv || '').replace(/^[\r\n]+|[\r\n]+$/g, '');
+            const nextText = !trimmedExisting.trim()
+              ? cleanedNewTsv
+              : cleanedNewTsv
+              ? `${trimmedExisting}\n${cleanedNewTsv}`
+              : currentText;
+            updateMatchesListText(nextText, true);
             setMatchesViewTab('text');
             setCurrentPage('elenco_partite');
           }}
