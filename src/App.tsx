@@ -45,7 +45,6 @@ import {
   Loader2,
   FolderArchive,
   Search,
-  Calendar,
   FileDown,
   Lock,
   Settings,
@@ -55,6 +54,7 @@ import {
   MultiModeView,
   type MultiParsedMatchItem,
 } from './components/MultiModeView';
+import { PalinsestoView } from './components/PalinsestoView';
 import { type MultiFiglioEvent } from './lib/multiApi';
 import {
   getSupabaseConfig,
@@ -406,32 +406,6 @@ const ROUND_STAKES_KEY = 'masaniello_round_stakes';
 const SYNC_CODE_KEY = 'masaniello_sync_code';
 const TITLE_STORAGE_KEY = 'masaniello_active_title';
 const SESSIONS_HISTORY_KEY = 'masaniello_sessions_history';
-const ODDSPAPI_KEY_STORAGE_KEY = 'oddspapi_api_key';
-
-interface BetfairImportedRow {
-  id: string;
-  data: string;
-  ora: string;
-  segno: string;
-  prob: string;
-  partita: string;
-  campionato: string;
-  quota: string;
-  value: string;
-  timestampMs: number;
-}
-
-function getTodayRomeYmd(): string {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Europe/Rome',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(new Date());
-  const map: Record<string, string> = {};
-  for (const p of parts) map[p.type] = p.value;
-  return `${map.year}-${map.month}-${map.day}`;
-}
 
 function getRomeOffsetMs(utcMs: number): number {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -455,48 +429,6 @@ function getRomeOffsetMs(utcMs: number): number {
     Number(map.second)
   );
   return romeAsUtc - utcMs;
-}
-
-function getRomeExactDayRangeUtc(ymd: string): { fromIso: string; toIso: string } {
-  const [y, m, d] = ymd.split('-').map(Number);
-  const approxStartUtc = Date.UTC(y, m - 1, d, 0, 0, 0);
-  const startOffset1 = getRomeOffsetMs(approxStartUtc);
-  const romeStartGuess = approxStartUtc - startOffset1;
-  const startOffset2 = getRomeOffsetMs(romeStartGuess);
-  const romeStartUtc = approxStartUtc - startOffset2;
-
-  const approxNextDayUtc = Date.UTC(y, m - 1, d + 1, 0, 0, 0);
-  const nextOffset1 = getRomeOffsetMs(approxNextDayUtc);
-  const romeNextDayGuess = approxNextDayUtc - nextOffset1;
-  const nextOffset2 = getRomeOffsetMs(romeNextDayGuess);
-  const romeNextDayStartUtc = approxNextDayUtc - nextOffset2;
-
-  const fromIso = new Date(romeStartUtc).toISOString().replace(/\.\d{3}Z$/, 'Z');
-  const toIso = new Date(romeNextDayStartUtc).toISOString().replace(/\.\d{3}Z$/, 'Z');
-  return { fromIso, toIso };
-}
-
-function formatDateTimeRome(isoDateStr: string): { ymd: string; data: string; ora: string; timestampMs: number } | null {
-  const dt = new Date(isoDateStr);
-  if (isNaN(dt.getTime())) return null;
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Europe/Rome',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(dt);
-  const map: Record<string, string> = {};
-  for (const p of parts) map[p.type] = p.value;
-  if (!map.year || !map.month || !map.day || !map.hour || !map.minute) return null;
-  return {
-    ymd: `${map.year}-${map.month}-${map.day}`,
-    data: `${map.day}/${map.month}/${map.year}`,
-    ora: `${map.hour}:${map.minute}`,
-    timestampMs: dt.getTime(),
-  };
 }
 
 function formatRomeHeaderDateTime(nowMs: number): string {
@@ -769,8 +701,8 @@ function FreeNumericInput({
 }
 
 export default function App() {
-  // Navigation state ('multi', 'masaniello', 'elenco_partite', or 'importa_betfair')
-  const [currentPage, setCurrentPage] = useState<'masaniello' | 'multi' | 'elenco_partite' | 'importa_betfair'>('multi');
+  // Navigation state ('multi', 'masaniello', 'elenco_partite', or 'palinsesto')
+  const [currentPage, setCurrentPage] = useState<'masaniello' | 'multi' | 'elenco_partite' | 'palinsesto'>('multi');
 
   // Config state
   const [config, setConfig] = useState<MasanielloConfig>({
@@ -875,186 +807,6 @@ export default function App() {
   const [copiedMatchId, setCopiedMatchId] = useState<number | null>(null);
   // Stato feedback copia TSV per le partite nella Home (Masaniello)
   const [copiedMasaTSV, setCopiedMasaTSV] = useState(false);
-
-  // Stato pagina Importa da betfair (OddsPapi)
-  const [betfairDate, setBetfairDate] = useState<string>(() => getTodayRomeYmd());
-  const [oddsPapiKey, setOddsPapiKey] = useState<string>(() => {
-    try {
-      return localStorage.getItem(ODDSPAPI_KEY_STORAGE_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
-  const [betfairFixtures, setBetfairFixtures] = useState<BetfairImportedRow[]>([]);
-  const [betfairLoading, setBetfairLoading] = useState<boolean>(false);
-  const [betfairError, setBetfairError] = useState<string>('');
-
-  const handleOddsPapiKeyChange = (val: string) => {
-    setOddsPapiKey(val);
-    try {
-      localStorage.setItem(ODDSPAPI_KEY_STORAGE_KEY, val);
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleImportFromOddsPapi = async () => {
-    const trimmedDate = betfairDate.trim();
-    const trimmedKey = oddsPapiKey.trim();
-
-    if (!trimmedDate) {
-      setBetfairError('Seleziona una data valida prima di procedere con l\'importazione.');
-      return;
-    }
-    if (!trimmedKey) {
-      setBetfairError('Inserisci la API Key di OddsPapi prima di procedere.');
-      return;
-    }
-
-    setBetfairLoading(true);
-    setBetfairError('');
-
-    try {
-      const { fromIso, toIso } = getRomeExactDayRangeUtc(trimmedDate);
-      const params = new URLSearchParams({
-        sportId: '10',
-        from: fromIso,
-        to: toIso,
-        hasOdds: 'true',
-        bookmakers: 'betfair-ex',
-        language: 'en',
-        apiKey: trimmedKey,
-      });
-
-      const response = await fetch(`https://api.oddspapi.io/v4/fixtures?${params.toString()}`);
-      let payload: any = null;
-      try {
-        payload = await response.json();
-      } catch {
-        payload = null;
-      }
-
-      if (!response.ok) {
-        const apiMsg =
-          payload?.message ||
-          payload?.error ||
-          payload?.detail ||
-          `Errore HTTP ${response.status} durante la chiamata a OddsPapi.`;
-        throw new Error(String(apiMsg));
-      }
-
-      const rawFixtures: any[] = Array.isArray(payload)
-        ? payload
-        : Array.isArray(payload?.data)
-        ? payload.data
-        : Array.isArray(payload?.fixtures)
-        ? payload.fixtures
-        : Array.isArray(payload?.results)
-        ? payload.results
-        : Array.isArray(payload?.items)
-        ? payload.items
-        : Array.isArray(payload?.matches)
-        ? payload.matches
-        : [];
-
-      const rows: BetfairImportedRow[] = [];
-      const seenIds = new Set<string>();
-
-      for (let i = 0; i < rawFixtures.length; i++) {
-        const f = rawFixtures[i];
-        if (!f || typeof f !== 'object') continue;
-
-        if (f.hasOdds === false) continue;
-
-        const rawId = f.fixtureId ?? f.id;
-        const fixtureId = rawId !== undefined && rawId !== null ? String(rawId).trim() : '';
-
-        const rawTournamentId = f.tournamentId ?? f.tournament?.id ?? f.categoryId ?? f.category?.id;
-        const tournamentId =
-          rawTournamentId !== undefined && rawTournamentId !== null ? String(rawTournamentId).trim() : '';
-
-        const startIso = f.startTime ?? f.start_time ?? f.date;
-        if (!fixtureId || !tournamentId || !startIso) continue;
-
-        if (seenIds.has(fixtureId)) continue;
-
-        const romeInfo = formatDateTimeRome(String(startIso));
-        if (!romeInfo || romeInfo.ymd !== trimmedDate) continue;
-
-        seenIds.add(fixtureId);
-
-        const home = String(
-          f.participant1Name || f.homeTeamName || f.homeTeam || f.home || f.participant1?.name || ''
-        ).trim();
-        const away = String(
-          f.participant2Name || f.awayTeamName || f.awayTeam || f.away || f.participant2?.name || ''
-        ).trim();
-        const partita = home && away ? `${home} - ${away}` : home || away || '';
-
-        const tournament = String(f.tournamentName || f.tournament?.name || '').trim();
-        const category = String(f.categoryName || f.category?.name || '').trim();
-        const campionato =
-          tournament && category && !tournament.toLowerCase().includes(category.toLowerCase())
-            ? `${tournament} (${category})`
-            : tournament || category || '';
-
-        rows.push({
-          id: fixtureId,
-          data: romeInfo.data,
-          ora: romeInfo.ora,
-          segno: 'O 0.5',
-          prob: '90%',
-          partita,
-          campionato,
-          quota: '1.20',
-          value: '+5%',
-          timestampMs: romeInfo.timestampMs,
-        });
-      }
-
-      rows.sort((a, b) => a.ora.localeCompare(b.ora) || a.timestampMs - b.timestampMs);
-      setBetfairFixtures(rows);
-
-      if (rows.length === 0) {
-        setBetfairError(`Nessuna partita calcistica trovata su OddsPapi per la data selezionata.`);
-      }
-    } catch (err: any) {
-      setBetfairFixtures([]);
-      setBetfairError(err?.message || 'Errore imprevisto durante il recupero delle partite da OddsPapi.');
-    } finally {
-      setBetfairLoading(false);
-    }
-  };
-
-  const handleInsertBetfairSchedule = () => {
-    if (betfairFixtures.length === 0) return;
-    const tsvLines = betfairFixtures.map((row) =>
-      [
-        row.data,
-        row.ora,
-        row.segno,
-        row.prob,
-        row.partita,
-        row.campionato,
-        row.quota,
-        row.value,
-      ].join('\t')
-    );
-    const blockToAppend = tsvLines.join('\n');
-
-    const currentText = latestMatchesListTextRef.current;
-    const nextText =
-      !currentText || currentText.trim().length === 0
-        ? blockToAppend
-        : !currentText.endsWith('\n') && !currentText.endsWith('\r\n')
-        ? `${currentText}\n${blockToAppend}`
-        : `${currentText}${blockToAppend}`;
-
-    updateMatchesListText(nextText, true);
-
-    setMatchesViewTab('table');
-    setCurrentPage('elenco_partite');
-  };
 
   // Funzione per copiare esclusivamente il testo del campo partita/squadre nell'Elenco Partite
   const handleCopyMatchTSV = async (m: ParsedMatchItem) => {
@@ -2850,7 +2602,7 @@ export default function App() {
                 <Calculator className="w-5 h-5" />
               ) : currentPage === 'multi' ? (
                 <GitFork className="w-5 h-5" />
-              ) : currentPage === 'importa_betfair' ? (
+              ) : currentPage === 'palinsesto' ? (
                 <Download className="w-5 h-5" />
               ) : matchesViewTab === 'text' ? (
                 <FileCode className="w-5 h-5" />
@@ -2864,8 +2616,8 @@ export default function App() {
                   ? 'Masa SamSte v2'
                   : currentPage === 'multi'
                   ? 'Multi'
-                  : currentPage === 'importa_betfair'
-                  ? 'Importa da betfair'
+                  : currentPage === 'palinsesto'
+                  ? 'Palinsesto'
                   : matchesViewTab === 'text'
                   ? 'Modifica Elenco'
                   : 'Elenco Partite'}
@@ -2874,7 +2626,7 @@ export default function App() {
                     ? 'Money Management'
                     : currentPage === 'multi'
                     ? 'Madre / Figli'
-                    : currentPage === 'importa_betfair'
+                    : currentPage === 'palinsesto'
                     ? 'OddsPapi'
                     : matchesViewTab === 'text'
                     ? 'TSV'
@@ -4146,172 +3898,13 @@ export default function App() {
           }}
         />
       ) : (
-        /* Third Page: Importa da betfair (OddsPapi) */
-        <main className="flex-1 max-w-7xl mx-auto w-full p-4 sm:p-6 lg:p-8 space-y-5">
-          <section className="bg-slate-900 border border-slate-800 rounded-xl p-5 sm:p-6 space-y-5">
-            {/* Intestazione */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
-              <h2 className="text-base font-semibold text-white flex items-center gap-2">
-                <Download className="w-5 h-5 text-amber-400" />
-                <span>Importa da betfair</span>
-              </h2>
-            </div>
-
-            {/* Barra superiore: Campo Data | Campo API Key | Pulsante IMPORTA */}
-            <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4">
-              <div className="flex flex-row flex-wrap items-end gap-3">
-                {/* a) Campo Data (solo calendario nativo, no input manuale da tastiera) */}
-                <div className="flex flex-col gap-1.5 w-40 sm:w-48 shrink-0">
-                  <label htmlFor="betfair-date-picker" className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
-                    <Calendar className="w-3.5 h-3.5 text-blue-400" />
-                    <span>Data</span>
-                  </label>
-                  <input
-                    id="betfair-date-picker"
-                    type="date"
-                    value={betfairDate}
-                    onChange={(e) => setBetfairDate(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key !== 'Tab' && e.key !== 'Escape') {
-                        e.preventDefault();
-                      }
-                    }}
-                    onPaste={(e) => e.preventDefault()}
-                    onClick={(e) => {
-                      const input = e.currentTarget as HTMLInputElement & { showPicker?: () => void };
-                      if (typeof input.showPicker === 'function') {
-                        try {
-                          input.showPicker();
-                        } catch {
-                          // ignore if already open or unsupported
-                        }
-                      }
-                    }}
-                    onFocus={(e) => {
-                      const input = e.currentTarget as HTMLInputElement & { showPicker?: () => void };
-                      if (typeof input.showPicker === 'function') {
-                        try {
-                          input.showPicker();
-                        } catch {
-                          // ignore if browser requires direct click gesture
-                        }
-                      }
-                    }}
-                    className="w-full bg-slate-900 border border-slate-700 hover:border-slate-600 focus:border-blue-500 rounded-lg px-3 py-2 text-xs sm:text-sm text-white font-mono cursor-pointer focus:outline-none transition-colors"
-                  />
-                </div>
-
-                {/* b) Campo API Key (a destra della data, salvato automaticamente in localStorage) */}
-                <div className="flex flex-col gap-1.5 flex-1 min-w-[180px]">
-                  <label htmlFor="oddspapi-api-key" className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
-                    <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-                    <span>API Key OddsPapi</span>
-                  </label>
-                  <input
-                    id="oddspapi-api-key"
-                    type="password"
-                    value={oddsPapiKey}
-                    onChange={(e) => handleOddsPapiKeyChange(e.target.value)}
-                    placeholder="Inserisci la tua API Key OddsPapi..."
-                    autoComplete="off"
-                    className="w-full bg-slate-900 border border-slate-700 hover:border-slate-600 focus:border-blue-500 rounded-lg px-3 py-2 text-xs sm:text-sm text-white font-mono placeholder-slate-500 focus:outline-none transition-colors"
-                  />
-                </div>
-
-                {/* c) Pulsante IMPORTA */}
-                <div className="shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleImportFromOddsPapi}
-                    disabled={betfairLoading}
-                    className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold px-5 py-2 rounded-lg text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
-                  >
-                    {betfairLoading ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>IMPORTAZIONE...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Download className="w-4 h-4" />
-                        <span>IMPORTA</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              {betfairError && (
-                <div className="mt-3 p-3 rounded-lg bg-rose-950/50 border border-rose-800/60 text-rose-200 text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-                  <span>{betfairError}</span>
-                </div>
-              )}
-            </div>
-
-            {/* Area sottostante: Pulsante "Inserisci palinsesto" sopra la tabella + Tabella 8 colonne */}
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <button
-                  type="button"
-                  disabled={betfairFixtures.length === 0}
-                  onClick={handleInsertBetfairSchedule}
-                  className="bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:border disabled:border-slate-700 disabled:cursor-not-allowed text-white font-semibold px-4 py-2 rounded-lg text-xs sm:text-sm flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Inserisci palinsesto</span>
-                </button>
-
-                {betfairFixtures.length > 0 && (
-                  <span className="text-xs font-mono text-slate-400">
-                    {betfairFixtures.length} {betfairFixtures.length === 1 ? 'partita importata' : 'partite importate'}
-                  </span>
-                )}
-              </div>
-
-              <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950/40">
-                <table className="w-full text-left text-xs sm:text-sm border-collapse min-w-[760px]">
-                  <thead>
-                    <tr className="bg-slate-950/80 border-b border-slate-800 text-xs font-semibold tracking-wide text-slate-300">
-                      <th className="py-3 px-3">Data</th>
-                      <th className="py-3 px-3">ora</th>
-                      <th className="py-3 px-3">segno</th>
-                      <th className="py-3 px-3">Prob</th>
-                      <th className="py-3 px-3">Partita</th>
-                      <th className="py-3 px-3">Campionato</th>
-                      <th className="py-3 px-3 text-right">Quota</th>
-                      <th className="py-3 px-3 text-right">value</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/60 font-sans">
-                    {betfairFixtures.length === 0 ? (
-                      <tr>
-                        <td colSpan={8} className="py-10 px-4 text-center text-xs text-slate-500">
-                          {betfairLoading
-                            ? 'Caricamento palinsesto da OddsPapi in corso...'
-                            : 'Seleziona una data, inserisci la API Key e clicca su "IMPORTA" per caricare le partite.'}
-                        </td>
-                      </tr>
-                    ) : (
-                      betfairFixtures.map((row) => (
-                        <tr key={row.id} className="hover:bg-slate-900/60 transition-colors">
-                          <td className="py-2.5 px-3 font-mono whitespace-nowrap text-xs text-slate-200">{row.data}</td>
-                          <td className="py-2.5 px-3 font-mono whitespace-nowrap text-xs text-slate-200">{row.ora}</td>
-                          <td className="py-2.5 px-3 font-mono whitespace-nowrap text-xs font-semibold text-blue-300">{row.segno}</td>
-                          <td className="py-2.5 px-3 font-mono whitespace-nowrap text-xs text-white font-semibold">{row.prob}</td>
-                          <td className="py-2.5 px-3 font-medium text-xs sm:text-sm text-white">{row.partita}</td>
-                          <td className="py-2.5 px-3 text-xs text-slate-300">{row.campionato || '--'}</td>
-                          <td className="py-2.5 px-3 text-right font-mono font-bold text-xs sm:text-sm text-white">{row.quota}</td>
-                          <td className="py-2.5 px-3 text-right font-mono font-semibold text-xs text-emerald-400">{row.value}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </section>
-        </main>
+        <PalinsestoView
+          onInsertMatchesTsv={(tsv) => {
+            updateMatchesListText(tsv, true);
+            setMatchesViewTab('text');
+            setCurrentPage('elenco_partite');
+          }}
+        />
       )}
 
       {/* Confirmation Modal for Reset */}
@@ -5157,9 +4750,9 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => setCurrentPage('importa_betfair')}
+            onClick={() => setCurrentPage('palinsesto')}
             className={`flex flex-col items-center justify-center gap-1 text-[11px] transition-colors cursor-pointer border-t-2 ${
-              currentPage === 'importa_betfair'
+              currentPage === 'palinsesto'
                 ? 'text-blue-400 bg-blue-600/10 border-blue-500 font-semibold'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 border-transparent font-medium'
             }`}
