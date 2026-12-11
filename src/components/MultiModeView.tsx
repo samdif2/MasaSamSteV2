@@ -329,7 +329,16 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
 
   const [figliByIndex, setFigliByIndex] = useState<Record<number, MultiFiglioSession>>({});
   const [activeEventIndex, setActiveEventIndex] = useState<number | null>(null);
-  const [isMadreCollapsed, setIsMadreCollapsed] = useState(false);
+  const [isMadreCollapsed, setIsMadreCollapsed] = useState<boolean>(() => {
+    try {
+      const stored = localStorage.getItem('masaniello_multi_madre_collapsed_v1');
+      if (stored === 'false') return false;
+      if (stored === 'true') return true;
+      return true;
+    } catch {
+      return true;
+    }
+  });
 
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [syncError, setSyncError] = useState('');
@@ -1109,11 +1118,21 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
                   <span>Nuova Madre</span>
                 </button>
 
-                {/* Pulsante per espandere / ritrarre il riquadro Madre in vista verticale */}
+                {/* Pulsante per espandere / ritrarre il riquadro Madre */}
                 <button
                   type="button"
-                  onClick={() => setIsMadreCollapsed((prev) => !prev)}
-                  className="md:hidden portrait:inline-flex inline-flex items-center gap-1 text-xs bg-slate-900/90 hover:bg-slate-800 text-orange-200 border border-orange-500/30 px-2.5 py-1.5 rounded-lg font-medium transition-colors cursor-pointer"
+                  onClick={() =>
+                    setIsMadreCollapsed((prev) => {
+                      const next = !prev;
+                      try {
+                        localStorage.setItem('masaniello_multi_madre_collapsed_v1', String(next));
+                      } catch {
+                        // ignore
+                      }
+                      return next;
+                    })
+                  }
+                  className="inline-flex items-center gap-1 text-xs bg-slate-900/90 hover:bg-slate-800 text-orange-200 border border-orange-500/30 px-2.5 py-1.5 rounded-lg font-medium transition-colors cursor-pointer"
                   title={isMadreCollapsed ? 'Espandi riquadro Madre' : 'Ritrai riquadro Madre'}
                 >
                   {isMadreCollapsed ? (
