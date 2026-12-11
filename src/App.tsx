@@ -769,8 +769,8 @@ function FreeNumericInput({
 }
 
 export default function App() {
-  // Navigation state ('masaniello', 'multi', 'elenco_partite', or 'importa_betfair')
-  const [currentPage, setCurrentPage] = useState<'masaniello' | 'multi' | 'elenco_partite' | 'importa_betfair'>('masaniello');
+  // Navigation state ('multi', 'masaniello', 'elenco_partite', or 'importa_betfair')
+  const [currentPage, setCurrentPage] = useState<'masaniello' | 'multi' | 'elenco_partite' | 'importa_betfair'>('multi');
 
   // Config state
   const [config, setConfig] = useState<MasanielloConfig>({
@@ -5099,19 +5099,6 @@ export default function App() {
         <div className="max-w-7xl mx-auto grid grid-cols-5 h-16">
           <button
             type="button"
-            onClick={() => setCurrentPage('masaniello')}
-            className={`flex flex-col items-center justify-center gap-1 text-[11px] transition-colors cursor-pointer border-t-2 ${
-              currentPage === 'masaniello'
-                ? 'text-blue-400 bg-blue-600/10 border-blue-500 font-semibold'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 border-transparent font-medium'
-            }`}
-          >
-            <Calculator className="w-5 h-5" />
-            <span>Masa</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => setCurrentPage('multi')}
             className={`flex flex-col items-center justify-center gap-1 text-[11px] transition-colors cursor-pointer border-t-2 ${
               currentPage === 'multi'
@@ -5121,6 +5108,19 @@ export default function App() {
           >
             <GitFork className="w-5 h-5" />
             <span>Multi</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCurrentPage('masaniello')}
+            className={`flex flex-col items-center justify-center gap-1 text-[11px] transition-colors cursor-pointer border-t-2 ${
+              currentPage === 'masaniello'
+                ? 'text-blue-400 bg-blue-600/10 border-blue-500 font-semibold'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 border-transparent font-medium'
+            }`}
+          >
+            <Calculator className="w-5 h-5" />
+            <span>Masa</span>
           </button>
 
           <button
