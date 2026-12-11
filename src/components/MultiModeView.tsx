@@ -1901,7 +1901,11 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
                               : comp || ctry;
                           const copyKey = `${activeFiglio.code}-${ev.id}`;
                           const isCopiedMatch = copiedFiglioMatchKey === copyKey;
-                          const hasMatchText = Boolean((ev.match || '').trim());
+                          const matchText = (ev.match || '').trim();
+                          const hasMatchText = Boolean(matchText);
+                          const sofascoreSearchUrl = hasMatchText
+                            ? `https://www.google.com/search?q=${encodeURIComponent(`sofascore ${matchText}`)}`
+                            : '';
 
                           return (
                             <>
@@ -1943,6 +1947,31 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
                                       className="w-11 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
                                       title="Ora"
                                     />
+
+                                    {/* Copia partita + ricerca Google Sofascore */}
+                                    {hasMatchText ? (
+                                      <a
+                                        href={sofascoreSearchUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={() => {
+                                          navigator.clipboard?.writeText(matchText);
+                                        }}
+                                        className="w-5 h-6 rounded bg-slate-800/90 hover:bg-sky-700/80 border border-slate-700 flex items-center justify-center shrink-0 text-sky-300 hover:text-white transition-colors cursor-pointer"
+                                        title={`Copia e cerca su Sofascore: ${matchText}`}
+                                        aria-label={`Copia e cerca su Sofascore: ${matchText}`}
+                                      >
+                                        <Search className="w-3 h-3" />
+                                      </a>
+                                    ) : (
+                                      <span
+                                        className="w-5 h-6 rounded bg-slate-900/60 border border-slate-800/80 flex items-center justify-center shrink-0 text-slate-600 opacity-40 cursor-not-allowed"
+                                        title="Inserisci una partita per cercare su Sofascore"
+                                        aria-disabled="true"
+                                      >
+                                        <Search className="w-3 h-3" />
+                                      </span>
+                                    )}
 
                                     {/* Segno */}
                                     <input
@@ -2106,8 +2135,8 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
 
                               {/* Layout Verticale / Smartphone (3 righe) */}
                               <div className="md:hidden portrait:block space-y-1.5">
-                                {/* Riga 1 Figlio: #N | Data (8 char visibile) | Ora | Segno | - Quota + */}
-                                <div className="flex items-center justify-between gap-1 flex-nowrap text-xs">
+                                {/* Riga 1 Figlio: #N | Data (8 char visibile) | Ora | Cerca | Segno | - Quota + */}
+                                <div className="flex items-center justify-between gap-0.5 flex-nowrap text-xs">
                                   <span
                                     className={`font-mono text-[11px] font-bold w-5 text-center shrink-0 ${
                                       ev.isNextToPlay ? 'text-sky-300' : 'text-slate-400'
@@ -2124,7 +2153,7 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
                                       updateActiveFiglioEvent(evIndex, { date: e.target.value })
                                     }
                                     placeholder="GG/MM/AA"
-                                    className="min-w-[66px] w-[66px] shrink-0 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                    className="min-w-[64px] w-[64px] shrink-0 bg-slate-950/80 border border-slate-800 rounded px-0.5 py-1 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
                                     title="Data"
                                   />
 
@@ -2136,9 +2165,33 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
                                       updateActiveFiglioEvent(evIndex, { time: e.target.value })
                                     }
                                     placeholder="00:MM"
-                                    className="w-[42px] shrink-0 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                    className="w-[40px] shrink-0 bg-slate-950/80 border border-slate-800 rounded px-0.5 py-1 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
                                     title="Ora"
                                   />
+
+                                  {hasMatchText ? (
+                                    <a
+                                      href={sofascoreSearchUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={() => {
+                                        navigator.clipboard?.writeText(matchText);
+                                      }}
+                                      className="w-5 h-6 rounded bg-slate-800/90 hover:bg-sky-700/80 border border-slate-700 flex items-center justify-center shrink-0 text-sky-300 hover:text-white transition-colors cursor-pointer"
+                                      title={`Copia e cerca su Sofascore: ${matchText}`}
+                                      aria-label={`Copia e cerca su Sofascore: ${matchText}`}
+                                    >
+                                      <Search className="w-3 h-3" />
+                                    </a>
+                                  ) : (
+                                    <span
+                                      className="w-5 h-6 rounded bg-slate-900/60 border border-slate-800/80 flex items-center justify-center shrink-0 text-slate-600 opacity-40 cursor-not-allowed"
+                                      title="Inserisci una partita per cercare su Sofascore"
+                                      aria-disabled="true"
+                                    >
+                                      <Search className="w-3 h-3" />
+                                    </span>
+                                  )}
 
                                   <input
                                     type="text"
@@ -2148,7 +2201,7 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
                                       updateActiveFiglioEvent(evIndex, { market: e.target.value })
                                     }
                                     placeholder="Segno"
-                                    className="w-[44px] shrink-0 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                    className="w-[38px] shrink-0 bg-slate-950/80 border border-slate-800 rounded px-0.5 py-1 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
                                     title="Segno"
                                   />
 
