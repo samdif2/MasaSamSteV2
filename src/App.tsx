@@ -49,7 +49,13 @@ import {
   FileDown,
   Lock,
   Settings,
+  GitFork,
 } from 'lucide-react';
+import {
+  MultiModeView,
+  type MultiParsedMatchItem,
+} from './components/MultiModeView';
+import { type MultiFiglioEvent } from './lib/multiApi';
 import {
   getSupabaseConfig,
   setSupabaseConfig,
@@ -763,8 +769,8 @@ function FreeNumericInput({
 }
 
 export default function App() {
-  // Navigation state ('masaniello', 'elenco_partite', or 'importa_betfair')
-  const [currentPage, setCurrentPage] = useState<'masaniello' | 'elenco_partite' | 'importa_betfair'>('masaniello');
+  // Navigation state ('masaniello', 'multi', 'elenco_partite', or 'importa_betfair')
+  const [currentPage, setCurrentPage] = useState<'masaniello' | 'multi' | 'elenco_partite' | 'importa_betfair'>('masaniello');
 
   // Config state
   const [config, setConfig] = useState<MasanielloConfig>({
@@ -818,17 +824,21 @@ export default function App() {
 
   // Popup modal state: target event index for match import (null when modal is closed)
   const [importTargetIndex, setImportTargetIndex] = useState<number | null>(null);
+  const [multiMatchPicker, setMultiMatchPicker] = useState<{
+    figlioEvents: MultiFiglioEvent[];
+    onSelect: (item: MultiParsedMatchItem) => void;
+  } | null>(null);
   const [popupTimeFilter, setPopupTimeFilter] = useState<'all' | '2h' | '4h' | '6h'>('all');
   const [popupNowMs, setPopupNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {
-    if (importTargetIndex === null) return;
+    if (importTargetIndex === null && multiMatchPicker === null) return;
     setPopupNowMs(Date.now());
     const interval = setInterval(() => {
       setPopupNowMs(Date.now());
     }, 15000);
     return () => clearInterval(interval);
-  }, [importTargetIndex]);
+  }, [importTargetIndex, multiMatchPicker]);
 
   // Parsed matches from the text in Elenco Partite
   const parsedMatches = useMemo(() => {
@@ -2831,9 +2841,15 @@ export default function App() {
       <header className="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-30 px-4 sm:px-8 py-3.5">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg border flex items-center justify-center bg-blue-600/20 border-blue-500/30 text-blue-400">
+            <div className={`w-9 h-9 rounded-lg border flex items-center justify-center ${
+              currentPage === 'multi'
+                ? 'bg-orange-600/20 border-orange-500/30 text-orange-400'
+                : 'bg-blue-600/20 border-blue-500/30 text-blue-400'
+            }`}>
               {currentPage === 'masaniello' ? (
                 <Calculator className="w-5 h-5" />
+              ) : currentPage === 'multi' ? (
+                <GitFork className="w-5 h-5" />
               ) : currentPage === 'importa_betfair' ? (
                 <Download className="w-5 h-5" />
               ) : matchesViewTab === 'text' ? (
@@ -2846,6 +2862,8 @@ export default function App() {
               <h1 className="text-base sm:text-lg font-bold text-white tracking-tight flex items-center gap-2">
                 {currentPage === 'masaniello'
                   ? 'Masa SamSte v2'
+                  : currentPage === 'multi'
+                  ? 'Multi'
                   : currentPage === 'importa_betfair'
                   ? 'Importa da betfair'
                   : matchesViewTab === 'text'
@@ -2854,6 +2872,8 @@ export default function App() {
                 <span className="text-[11px] font-medium border rounded px-1.5 py-0.5 text-slate-400 border-slate-700">
                   {currentPage === 'masaniello'
                     ? 'Money Management'
+                    : currentPage === 'multi'
+                    ? 'Madre / Figli'
                     : currentPage === 'importa_betfair'
                     ? 'OddsPapi'
                     : matchesViewTab === 'text'
@@ -2894,6 +2914,7 @@ export default function App() {
       </header>
 
       {/* Cloud sync bar */}
+      {currentPage !== 'multi' && (
       <div className="border-b border-slate-800 bg-slate-900/60 px-4 sm:px-8 py-2">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
@@ -2958,6 +2979,7 @@ export default function App() {
           </div>
         </div>
       </div>
+      )}
 
       {/* Main Content Area */}
       {currentPage === 'masaniello' ? (
@@ -4111,6 +4133,18 @@ export default function App() {
             </div>
           </section>
         </main>
+      ) : currentPage === 'multi' ? (
+        <MultiModeView
+          calculateStake={calculateStake}
+          calculatePotentialPayout={calculatePotentialPayout}
+          FreeNumericInput={FreeNumericInput}
+          generateSyncCode={generateSyncCode}
+          formatDateShort={formatDateShort}
+          formatTimeShort={formatTimeShort}
+          onOpenMatchPicker={(figlioEvents, onSelect) => {
+            setMultiMatchPicker({ figlioEvents, onSelect });
+          }}
+        />
       ) : (
         /* Third Page: Importa da betfair (OddsPapi) */
         <main className="flex-1 max-w-7xl mx-auto w-full p-4 sm:p-6 lg:p-8 space-y-5">
@@ -4603,7 +4637,7 @@ export default function App() {
       )}
 
       {/* Popup Modal: Seleziona Partita dall'Elenco Partite */}
-      {importTargetIndex !== null && (
+      {(importTargetIndex !== null || multiMatchPicker !== null) && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-4xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
             {/* Modal Header: Tasto di chiusura + Titolo con Data/Ora Europe/Rome + Filtri Orari */}
@@ -4611,7 +4645,10 @@ export default function App() {
               <div className="flex items-center justify-between gap-3">
                 <button
                   type="button"
-                  onClick={() => setImportTargetIndex(null)}
+                  onClick={() => {
+                    setImportTargetIndex(null);
+                    setMultiMatchPicker(null);
+                  }}
                   className="bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-slate-700 transition-colors cursor-pointer shrink-0"
                   title="Chiudi / Torna al Masaniello"
                 >
@@ -4620,7 +4657,10 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setImportTargetIndex(null)}
+                  onClick={() => {
+                    setImportTargetIndex(null);
+                    setMultiMatchPicker(null);
+                  }}
                   className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
                   title="Chiudi"
                 >
@@ -4679,6 +4719,7 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       setImportTargetIndex(null);
+                      setMultiMatchPicker(null);
                       setCurrentPage('elenco_partite');
                     }}
                     className="mt-2 inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors cursor-pointer"
@@ -4701,7 +4742,16 @@ export default function App() {
                 <div className="space-y-3">
                   <div className="divide-y divide-slate-800/80 rounded-lg border border-slate-800 bg-slate-950/40">
                     {filteredPopupMatches.map((m) => {
-                      const colorInfo = getMatchColorInfo(m, events);
+                      const activeEventsForColor: MasanielloEvent[] = multiMatchPicker
+                        ? multiMatchPicker.figlioEvents.map((ev) => ({
+                            id: ev.id,
+                            match: ev.match,
+                            market: ev.market || '',
+                            odds: ev.odds,
+                            status: ev.status,
+                          }))
+                        : events;
+                      const colorInfo = getMatchColorInfo(m, activeEventsForColor);
                       return (
                         <div
                           key={m.id}
@@ -4757,7 +4807,14 @@ export default function App() {
                               {/* Tasto "+" posizionato tassativamente all'inizio della riga della partita */}
                               <button
                                 type="button"
-                                onClick={() => handleSelectMatchForEvent(importTargetIndex, m)}
+                                onClick={() => {
+                                  if (multiMatchPicker) {
+                                    multiMatchPicker.onSelect(m);
+                                    setMultiMatchPicker(null);
+                                  } else if (importTargetIndex !== null) {
+                                    handleSelectMatchForEvent(importTargetIndex, m);
+                                  }
+                                }}
                                 className={`w-6 h-6 rounded flex items-center justify-center shadow-sm transition-all cursor-pointer shrink-0 active:scale-95 text-white ${
                                   colorInfo.isInMasaniello
                                     ? 'bg-blue-600 hover:bg-blue-500 shadow-blue-900/30 ring-1 ring-blue-400/40'
@@ -4765,8 +4822,8 @@ export default function App() {
                                 }`}
                                 title={
                                   colorInfo.isInMasaniello
-                                    ? `Squadra già presente nel Masaniello: clicca per inserire comunque in posizione #${importTargetIndex + 1}`
-                                    : `Inserisci ${m.match} in posizione #${importTargetIndex + 1}`
+                                    ? `Squadra già presente: clicca per inserire comunque`
+                                    : `Inserisci ${m.match}`
                                 }
                               >
                                 <Plus className="w-3.5 h-3.5 stroke-[3]" />
@@ -4819,6 +4876,7 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     setImportTargetIndex(null);
+                    setMultiMatchPicker(null);
                     setCurrentPage('elenco_partite');
                   }}
                   className="px-3 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-slate-300 transition-colors cursor-pointer"
@@ -4827,7 +4885,10 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setImportTargetIndex(null)}
+                  onClick={() => {
+                    setImportTargetIndex(null);
+                    setMultiMatchPicker(null);
+                  }}
                   className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-medium transition-colors cursor-pointer"
                 >
                   Chiudi
@@ -5035,7 +5096,7 @@ export default function App() {
         aria-label="Navigazione principale"
         className="fixed bottom-0 inset-x-0 z-40 bg-slate-900/95 backdrop-blur border-t border-slate-800 shadow-2xl"
       >
-        <div className="max-w-7xl mx-auto grid grid-cols-4 h-16">
+        <div className="max-w-7xl mx-auto grid grid-cols-5 h-16">
           <button
             type="button"
             onClick={() => setCurrentPage('masaniello')}
@@ -5047,6 +5108,19 @@ export default function App() {
           >
             <Calculator className="w-5 h-5" />
             <span>Masa</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCurrentPage('multi')}
+            className={`flex flex-col items-center justify-center gap-1 text-[11px] transition-colors cursor-pointer border-t-2 ${
+              currentPage === 'multi'
+                ? 'text-orange-400 bg-orange-600/10 border-orange-500 font-semibold'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 border-transparent font-medium'
+            }`}
+          >
+            <GitFork className="w-5 h-5" />
+            <span>Multi</span>
           </button>
 
           <button
