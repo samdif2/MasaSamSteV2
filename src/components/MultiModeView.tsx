@@ -343,6 +343,7 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [syncError, setSyncError] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedFiglioMatchKey, setCopiedFiglioMatchKey] = useState<string | null>(null);
 
   // Modale elenco Madri
   const [showMadriModal, setShowMadriModal] = useState(false);
@@ -1313,175 +1314,347 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
                             : 'hover:bg-slate-900/50'
                         }`}
                       >
-                        {/* Riga 1 Madre: # | Data | Ora | Quota | Puntata | V / P / X */}
-                        <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
-                          <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                            <span
-                              className={`font-mono text-[11px] font-bold w-6 text-center shrink-0 ${
-                                ev.isNextToPlay ? 'text-orange-300' : 'text-slate-400'
-                              }`}
-                            >
-                              #{ev.id}
-                            </span>
+                        {/* Layout Desktop / Orizzontale (invariato) */}
+                        <div className="hidden md:block portrait:hidden space-y-2">
+                          {/* Riga 1 Madre: # | Data | Ora | Quota | Puntata | V / P / X */}
+                          <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+                            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                              <span
+                                className={`font-mono text-[11px] font-bold w-6 text-center shrink-0 ${
+                                  ev.isNextToPlay ? 'text-orange-300' : 'text-slate-400'
+                                }`}
+                              >
+                                #{ev.id}
+                              </span>
 
-                            {/* Data */}
-                            <input
-                              type="text"
-                              disabled={isClosed || lockedByChild}
-                              value={ev.date}
-                              onChange={(e) => updateMadreEvent(index, { date: e.target.value })}
-                              placeholder="GG/MM/AA"
-                              className="w-16 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-orange-400 disabled:opacity-50 disabled:cursor-not-allowed"
-                              title="Data"
-                            />
-
-                            {/* Ora */}
-                            <input
-                              type="text"
-                              disabled={isClosed || lockedByChild}
-                              value={ev.time}
-                              onChange={(e) => updateMadreEvent(index, { time: e.target.value })}
-                              placeholder="OO:MM"
-                              className="w-12 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-orange-400 disabled:opacity-50 disabled:cursor-not-allowed"
-                              title="Ora"
-                            />
-
-                            {/* Quota */}
-                            <div className="flex items-center gap-0.5">
-                              <span className="text-[10px] text-slate-500">Q:</span>
-                              <FreeNumericInput
-                                min={1.01}
-                                allowDecimal
-                                decimals={2}
+                              {/* Data */}
+                              <input
+                                type="text"
                                 disabled={isClosed || lockedByChild}
-                                value={ev.odds}
-                                onCommit={(val) => updateMadreEvent(index, { odds: val })}
-                                className="w-12 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white focus:outline-none focus:border-orange-400 disabled:opacity-50 disabled:cursor-not-allowed"
-                                title="Quota evento Madre"
+                                value={ev.date}
+                                onChange={(e) => updateMadreEvent(index, { date: e.target.value })}
+                                placeholder="GG/MM/AA"
+                                className="w-16 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-orange-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                title="Data"
                               />
+
+                              {/* Ora */}
+                              <input
+                                type="text"
+                                disabled={isClosed || lockedByChild}
+                                value={ev.time}
+                                onChange={(e) => updateMadreEvent(index, { time: e.target.value })}
+                                placeholder="OO:MM"
+                                className="w-12 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-orange-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                title="Ora"
+                              />
+
+                              {/* Quota */}
+                              <div className="flex items-center gap-0.5">
+                                <span className="text-[10px] text-slate-500">Q:</span>
+                                <FreeNumericInput
+                                  min={1.01}
+                                  allowDecimal
+                                  decimals={2}
+                                  disabled={isClosed || lockedByChild}
+                                  value={ev.odds}
+                                  onCommit={(val) => updateMadreEvent(index, { odds: val })}
+                                  className="w-12 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white focus:outline-none focus:border-orange-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                  title="Quota evento Madre"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 ml-auto shrink-0">
+                              {/* Puntata */}
+                              <div className="font-mono font-bold text-xs tabular-nums text-right min-w-[58px]">
+                                {shouldShowStake && ev.calculatedStake > 0 ? (
+                                  <span className={ev.isNextToPlay ? 'text-orange-300' : 'text-slate-100'}>
+                                    € {ev.calculatedStake.toFixed(2)}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-600">—</span>
+                                )}
+                              </div>
+
+                              {/* Esito V / P / X */}
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={lockedByChild}
+                                  onClick={() => setMadreEventStatus(index, 'won')}
+                                  className={`w-6 h-6 rounded text-[11px] font-bold flex items-center justify-center transition-all ${
+                                    lockedByChild
+                                      ? 'opacity-40 cursor-not-allowed bg-slate-800 text-slate-500'
+                                      : ev.status === 'won'
+                                      ? 'bg-emerald-600 text-white ring-1 ring-emerald-400 cursor-pointer'
+                                      : 'bg-slate-800 text-slate-400 hover:text-emerald-300 hover:bg-emerald-950/60 cursor-pointer'
+                                  }`}
+                                  title={
+                                    lockedByChild
+                                      ? 'Figlio in corso: esito gestito automaticamente dal Figlio'
+                                      : 'Vinta (V)'
+                                  }
+                                >
+                                  V
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={lockedByChild}
+                                  onClick={() => setMadreEventStatus(index, 'lost')}
+                                  className={`w-6 h-6 rounded text-[11px] font-bold flex items-center justify-center transition-all ${
+                                    lockedByChild
+                                      ? 'opacity-40 cursor-not-allowed bg-slate-800 text-slate-500'
+                                      : ev.status === 'lost'
+                                      ? 'bg-rose-600 text-white ring-1 ring-rose-400 cursor-pointer'
+                                      : 'bg-slate-800 text-slate-400 hover:text-rose-300 hover:bg-rose-950/60 cursor-pointer'
+                                  }`}
+                                  title={
+                                    lockedByChild
+                                      ? 'Figlio in corso: esito gestito automaticamente dal Figlio'
+                                      : 'Persa (P)'
+                                  }
+                                >
+                                  P
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={lockedByChild}
+                                  onClick={() => setMadreEventStatus(index, 'pending')}
+                                  className={`w-6 h-6 rounded text-[11px] font-bold flex items-center justify-center transition-all ${
+                                    lockedByChild
+                                      ? 'opacity-40 cursor-not-allowed bg-slate-800 text-slate-500'
+                                      : ev.status === 'pending'
+                                      ? 'bg-slate-700 text-slate-300 cursor-pointer'
+                                      : 'text-slate-500 hover:text-slate-200 hover:bg-slate-800 cursor-pointer'
+                                  }`}
+                                  title={
+                                    lockedByChild
+                                      ? 'Figlio in corso: reset gestito dal Figlio'
+                                      : 'Reset (X)'
+                                  }
+                                >
+                                  X
+                                </button>
+                              </div>
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2 ml-auto shrink-0">
-                            {/* Puntata */}
-                            <div className="font-mono font-bold text-xs tabular-nums text-right min-w-[58px]">
-                              {shouldShowStake && ev.calculatedStake > 0 ? (
-                                <span className={ev.isNextToPlay ? 'text-orange-300' : 'text-slate-100'}>
-                                  € {ev.calculatedStake.toFixed(2)}
+                          {/* Riga 2 Madre: Nome/Identificativo Masa Figlio + Tasto "Apri" */}
+                          <div className="flex items-center justify-between gap-2 pl-7 text-xs">
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <span className="font-semibold text-slate-200 truncate">
+                                {ev.figlioTitle || `Figlio #${eventoIdx}`}
+                              </span>
+                              <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                                ({ev.figlioCode || `${madre.code}-F${eventoIdx}`})
+                              </span>
+                              {linkedFiglioEval && (
+                                <span
+                                  className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${
+                                    linkedFiglioEval.status === 'won'
+                                      ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-700/60'
+                                      : linkedFiglioEval.status === 'lost'
+                                      ? 'bg-rose-950/80 text-rose-300 border border-rose-700/60'
+                                      : lockedByChild
+                                      ? 'bg-sky-950/80 text-sky-300 border border-sky-700/60'
+                                      : 'bg-slate-800 text-slate-300 border border-slate-700'
+                                  }`}
+                                >
+                                  {linkedFiglioEval.status === 'won'
+                                    ? 'VINTO'
+                                    : linkedFiglioEval.status === 'lost'
+                                    ? 'PERSO'
+                                    : lockedByChild
+                                    ? 'In corso'
+                                    : 'Aperto'}
                                 </span>
-                              ) : (
-                                <span className="text-slate-600">—</span>
                               )}
                             </div>
 
-                            {/* Esito V / P / X */}
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                disabled={lockedByChild}
-                                onClick={() => setMadreEventStatus(index, 'won')}
-                                className={`w-6 h-6 rounded text-[11px] font-bold flex items-center justify-center transition-all ${
-                                  lockedByChild
-                                    ? 'opacity-40 cursor-not-allowed bg-slate-800 text-slate-500'
-                                    : ev.status === 'won'
-                                    ? 'bg-emerald-600 text-white ring-1 ring-emerald-400 cursor-pointer'
-                                    : 'bg-slate-800 text-slate-400 hover:text-emerald-300 hover:bg-emerald-950/60 cursor-pointer'
-                                }`}
-                                title={
-                                  lockedByChild
-                                    ? 'Figlio in corso: esito gestito automaticamente dal Figlio'
-                                    : 'Vinta (V)'
-                                }
-                              >
-                                V
-                              </button>
-                              <button
-                                type="button"
-                                disabled={lockedByChild}
-                                onClick={() => setMadreEventStatus(index, 'lost')}
-                                className={`w-6 h-6 rounded text-[11px] font-bold flex items-center justify-center transition-all ${
-                                  lockedByChild
-                                    ? 'opacity-40 cursor-not-allowed bg-slate-800 text-slate-500'
-                                    : ev.status === 'lost'
-                                    ? 'bg-rose-600 text-white ring-1 ring-rose-400 cursor-pointer'
-                                    : 'bg-slate-800 text-slate-400 hover:text-rose-300 hover:bg-rose-950/60 cursor-pointer'
-                                }`}
-                                title={
-                                  lockedByChild
-                                    ? 'Figlio in corso: esito gestito automaticamente dal Figlio'
-                                    : 'Persa (P)'
-                                }
-                              >
-                                P
-                              </button>
-                              <button
-                                type="button"
-                                disabled={lockedByChild}
-                                onClick={() => setMadreEventStatus(index, 'pending')}
-                                className={`w-6 h-6 rounded text-[11px] font-bold flex items-center justify-center transition-all ${
-                                  lockedByChild
-                                    ? 'opacity-40 cursor-not-allowed bg-slate-800 text-slate-500'
-                                    : ev.status === 'pending'
-                                    ? 'bg-slate-700 text-slate-300 cursor-pointer'
-                                    : 'text-slate-500 hover:text-slate-200 hover:bg-slate-800 cursor-pointer'
-                                }`}
-                                title={
-                                  lockedByChild
-                                    ? 'Figlio in corso: reset gestito dal Figlio'
-                                    : 'Reset (X)'
-                                }
-                              >
-                                X
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenFiglio(index)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer shrink-0 border ${
+                                isOpenRightNow
+                                  ? 'bg-sky-600 text-white border-sky-400 shadow-xs'
+                                  : 'bg-sky-950/60 hover:bg-sky-800/70 text-sky-200 border-sky-500/40'
+                              }`}
+                              title={`Apri ${ev.figlioTitle || `Figlio #${eventoIdx}`}`}
+                            >
+                              <FolderOpen className="w-3.5 h-3.5" />
+                              <span>Apri</span>
+                            </button>
                           </div>
                         </div>
 
-                        {/* Riga 2 Madre: Nome/Identificativo Masa Figlio + Tasto "Apri" */}
-                        <div className="flex items-center justify-between gap-2 pl-7 text-xs">
-                          <div className="flex items-center gap-2 min-w-0 flex-1">
-                            <span className="font-semibold text-slate-200 truncate">
-                              {ev.figlioTitle || `Figlio #${eventoIdx}`}
-                            </span>
-                            <span className="font-mono text-[10px] text-slate-400 shrink-0">
-                              ({ev.figlioCode || `${madre.code}-F${eventoIdx}`})
-                            </span>
-                            {linkedFiglioEval && (
+                        {/* Layout Verticale / Smartphone (2 righe compatte) */}
+                        <div className="md:hidden portrait:block space-y-1.5">
+                          {/* Riga 1: #N | Data | Ora | Q: Quota | Apri */}
+                          <div className="flex items-center justify-between gap-1 flex-nowrap text-xs">
+                            <div className="flex items-center gap-1 flex-nowrap min-w-0">
                               <span
-                                className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${
-                                  linkedFiglioEval.status === 'won'
-                                    ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-700/60'
-                                    : linkedFiglioEval.status === 'lost'
-                                    ? 'bg-rose-950/80 text-rose-300 border border-rose-700/60'
-                                    : lockedByChild
-                                    ? 'bg-sky-950/80 text-sky-300 border border-sky-700/60'
-                                    : 'bg-slate-800 text-slate-300 border border-slate-700'
+                                className={`font-mono text-[11px] font-bold w-5 text-center shrink-0 ${
+                                  ev.isNextToPlay ? 'text-orange-300' : 'text-slate-400'
                                 }`}
                               >
-                                {linkedFiglioEval.status === 'won'
-                                  ? 'VINTO'
-                                  : linkedFiglioEval.status === 'lost'
-                                  ? 'PERSO'
-                                  : lockedByChild
-                                  ? 'In corso'
-                                  : 'Aperto'}
+                                #{ev.id}
                               </span>
-                            )}
+
+                              <input
+                                type="text"
+                                disabled={isClosed || lockedByChild}
+                                value={ev.date}
+                                onChange={(e) => updateMadreEvent(index, { date: e.target.value })}
+                                placeholder="GG/MM/AA"
+                                className="w-[62px] shrink-0 bg-slate-950/80 border border-slate-800 rounded px-1 py-0.5 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-orange-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                title="Data"
+                              />
+
+                              <input
+                                type="text"
+                                disabled={isClosed || lockedByChild}
+                                value={ev.time}
+                                onChange={(e) => updateMadreEvent(index, { time: e.target.value })}
+                                placeholder="00:MM"
+                                className="w-[40px] shrink-0 bg-slate-950/80 border border-slate-800 rounded px-1 py-0.5 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-orange-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                title="Ora"
+                              />
+
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                <span className="text-[10px] text-slate-500">Q:</span>
+                                <FreeNumericInput
+                                  min={1.01}
+                                  allowDecimal
+                                  decimals={2}
+                                  disabled={isClosed || lockedByChild}
+                                  value={ev.odds}
+                                  onCommit={(val) => updateMadreEvent(index, { odds: val })}
+                                  className="w-[40px] bg-slate-950/80 border border-slate-800 rounded px-1 py-0.5 text-[11px] text-center font-mono text-white focus:outline-none focus:border-orange-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                  title="Quota evento Madre"
+                                />
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => handleOpenFiglio(index)}
+                              className={`px-2 py-0.5 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer shrink-0 whitespace-nowrap border ${
+                                isOpenRightNow
+                                  ? 'bg-sky-600 text-white border-sky-400 shadow-xs'
+                                  : 'bg-sky-950/60 hover:bg-sky-800/70 text-sky-200 border-sky-500/40'
+                              }`}
+                              title={`Apri ${ev.figlioTitle || `Figlio #${eventoIdx}`}`}
+                            >
+                              <FolderOpen className="w-3 h-3 shrink-0" />
+                              <span>Apri</span>
+                            </button>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => handleOpenFiglio(index)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer shrink-0 border ${
-                              isOpenRightNow
-                                ? 'bg-sky-600 text-white border-sky-400 shadow-xs'
-                                : 'bg-sky-950/60 hover:bg-sky-800/70 text-sky-200 border-sky-500/40'
-                            }`}
-                            title={`Apri ${ev.figlioTitle || `Figlio #${eventoIdx}`}`}
-                          >
-                            <FolderOpen className="w-3.5 h-3.5" />
-                            <span>Apri</span>
-                          </button>
+                          {/* Riga 2: Figlio #N (codice) + badge | Importo | V P X */}
+                          <div className="flex items-center justify-between gap-1.5 flex-nowrap text-xs">
+                            <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
+                              <span className="font-semibold text-[11px] text-slate-200 truncate">
+                                {ev.figlioTitle || `Figlio #${eventoIdx}`}
+                              </span>
+                              <span className="font-mono text-[10px] text-slate-400 whitespace-nowrap shrink-0">
+                                ({ev.figlioCode || `${madre.code}-F${eventoIdx}`})
+                              </span>
+                              {linkedFiglioEval && (
+                                <span
+                                  className={`text-[9px] font-bold uppercase px-1 py-0.5 rounded whitespace-nowrap shrink-0 ${
+                                    linkedFiglioEval.status === 'won'
+                                      ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-700/60'
+                                      : linkedFiglioEval.status === 'lost'
+                                      ? 'bg-rose-950/80 text-rose-300 border border-rose-700/60'
+                                      : lockedByChild
+                                      ? 'bg-sky-950/80 text-sky-300 border border-sky-700/60'
+                                      : 'bg-slate-800 text-slate-300 border border-slate-700'
+                                  }`}
+                                >
+                                  {linkedFiglioEval.status === 'won'
+                                    ? 'VINTO'
+                                    : linkedFiglioEval.status === 'lost'
+                                    ? 'PERSO'
+                                    : lockedByChild
+                                    ? 'In corso'
+                                    : 'Aperto'}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <div className="font-mono font-bold text-[11px] tabular-nums whitespace-nowrap text-right">
+                                {shouldShowStake && ev.calculatedStake > 0 ? (
+                                  <span className={ev.isNextToPlay ? 'text-orange-300' : 'text-slate-100'}>
+                                    € {ev.calculatedStake.toFixed(2)}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-600">—</span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-0.5 shrink-0 whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  disabled={lockedByChild}
+                                  onClick={() => setMadreEventStatus(index, 'won')}
+                                  className={`w-5 h-5 rounded text-[10px] font-bold flex items-center justify-center transition-all ${
+                                    lockedByChild
+                                      ? 'opacity-40 cursor-not-allowed bg-slate-800 text-slate-500'
+                                      : ev.status === 'won'
+                                      ? 'bg-emerald-600 text-white ring-1 ring-emerald-400 cursor-pointer'
+                                      : 'bg-slate-800 text-slate-400 hover:text-emerald-300 hover:bg-emerald-950/60 cursor-pointer'
+                                  }`}
+                                  title={
+                                    lockedByChild
+                                      ? 'Figlio in corso: esito gestito automaticamente dal Figlio'
+                                      : 'Vinta (V)'
+                                  }
+                                >
+                                  V
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={lockedByChild}
+                                  onClick={() => setMadreEventStatus(index, 'lost')}
+                                  className={`w-5 h-5 rounded text-[10px] font-bold flex items-center justify-center transition-all ${
+                                    lockedByChild
+                                      ? 'opacity-40 cursor-not-allowed bg-slate-800 text-slate-500'
+                                      : ev.status === 'lost'
+                                      ? 'bg-rose-600 text-white ring-1 ring-rose-400 cursor-pointer'
+                                      : 'bg-slate-800 text-slate-400 hover:text-rose-300 hover:bg-rose-950/60 cursor-pointer'
+                                  }`}
+                                  title={
+                                    lockedByChild
+                                      ? 'Figlio in corso: esito gestito automaticamente dal Figlio'
+                                      : 'Persa (P)'
+                                  }
+                                >
+                                  P
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={lockedByChild}
+                                  onClick={() => setMadreEventStatus(index, 'pending')}
+                                  className={`w-5 h-5 rounded text-[10px] font-bold flex items-center justify-center transition-all ${
+                                    lockedByChild
+                                      ? 'opacity-40 cursor-not-allowed bg-slate-800 text-slate-500'
+                                      : ev.status === 'pending'
+                                      ? 'bg-slate-700 text-slate-300 cursor-pointer'
+                                      : 'text-slate-500 hover:text-slate-200 hover:bg-slate-800 cursor-pointer'
+                                  }`}
+                                  title={
+                                    lockedByChild
+                                      ? 'Figlio in corso: reset gestito dal Figlio'
+                                      : 'Reset (X)'
+                                  }
+                                >
+                                  X
+                                </button>
+                              </div>
+                            </div>
+                          </div>
                         </div>
                       </div>
                     );
@@ -1717,160 +1890,6 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
                             : 'hover:bg-slate-900/50'
                         }`}
                       >
-                        {/* Riga 1 Figlio: Data | Ora | Segno | Quota | Puntata | V / P / X */}
-                        <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
-                          <div className="flex items-center gap-1 flex-wrap min-w-0">
-                            <span
-                              className={`font-mono text-[11px] font-bold w-5 text-center shrink-0 ${
-                                ev.isNextToPlay ? 'text-sky-300' : 'text-slate-400'
-                              }`}
-                            >
-                              #{ev.id}
-                            </span>
-
-                            {/* Data */}
-                            <input
-                              type="text"
-                              disabled={isRowLocked}
-                              value={ev.date}
-                              onChange={(e) =>
-                                updateActiveFiglioEvent(evIndex, { date: e.target.value })
-                              }
-                              placeholder="GG/MM/AA"
-                              className="w-15 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
-                              title="Data"
-                            />
-
-                            {/* Ora */}
-                            <input
-                              type="text"
-                              disabled={isRowLocked}
-                              value={ev.time}
-                              onChange={(e) =>
-                                updateActiveFiglioEvent(evIndex, { time: e.target.value })
-                              }
-                              placeholder="OO:MM"
-                              className="w-11 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
-                              title="Ora"
-                            />
-
-                            {/* Segno */}
-                            <input
-                              type="text"
-                              disabled={isRowLocked}
-                              value={ev.market}
-                              onChange={(e) =>
-                                updateActiveFiglioEvent(evIndex, { market: e.target.value })
-                              }
-                              placeholder="Segno"
-                              className="w-13 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
-                              title="Segno"
-                            />
-
-                            {/* Quota con tasti - e + */}
-                            <div className="flex items-center gap-0.5 shrink-0">
-                              <button
-                                type="button"
-                                disabled={isRowLocked}
-                                onClick={() => {
-                                  const newOdds = Math.round((ev.odds - 0.01) * 100) / 100;
-                                  updateActiveFiglioEvent(evIndex, {
-                                    odds: Math.max(1.01, newOdds),
-                                  });
-                                }}
-                                className="bg-blue-950 hover:bg-blue-900 border border-blue-800 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-white font-bold text-xs w-5 h-6 rounded flex items-center justify-center cursor-pointer transition-all shrink-0 select-none"
-                                title="Riduci quota di 0,01"
-                              >
-                                -
-                              </button>
-                              <FreeNumericInput
-                                min={1.01}
-                                allowDecimal
-                                decimals={2}
-                                disabled={isRowLocked}
-                                value={ev.odds}
-                                onCommit={(val) => updateActiveFiglioEvent(evIndex, { odds: val })}
-                                className="w-11 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
-                                title="Quota"
-                              />
-                              <button
-                                type="button"
-                                disabled={isRowLocked}
-                                onClick={() => {
-                                  const newOdds = Math.round((ev.odds + 0.01) * 100) / 100;
-                                  updateActiveFiglioEvent(evIndex, {
-                                    odds: Math.max(1.01, newOdds),
-                                  });
-                                }}
-                                className="bg-blue-950 hover:bg-blue-900 border border-blue-800 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-white font-bold text-xs w-5 h-6 rounded flex items-center justify-center cursor-pointer transition-all shrink-0 select-none"
-                                title="Aumenta quota di 0,01"
-                              >
-                                +
-                              </button>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-2 ml-auto shrink-0">
-                            {/* Puntata */}
-                            <div className="font-mono font-bold text-xs tabular-nums text-right min-w-[54px]">
-                              {shouldShowStake && ev.calculatedStake > 0 ? (
-                                <span className={ev.isNextToPlay ? 'text-sky-300' : 'text-slate-100'}>
-                                  € {ev.calculatedStake.toFixed(2)}
-                                </span>
-                              ) : (
-                                <span className="text-slate-600">—</span>
-                              )}
-                            </div>
-
-                            {/* V / P / X */}
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                disabled={isChildClosed}
-                                onClick={() => setActiveFiglioEventStatus(evIndex, 'won')}
-                                className={`w-6 h-6 rounded text-[11px] font-bold flex items-center justify-center transition-all ${
-                                  isWon
-                                    ? 'bg-emerald-600 text-white ring-1 ring-emerald-400 cursor-pointer'
-                                    : isChildClosed
-                                    ? 'bg-slate-800/50 text-slate-600 cursor-not-allowed'
-                                    : 'bg-slate-800 text-slate-400 hover:text-emerald-300 hover:bg-emerald-950/60 cursor-pointer'
-                                }`}
-                                title="Vinta (V)"
-                              >
-                                V
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isChildClosed}
-                                onClick={() => setActiveFiglioEventStatus(evIndex, 'lost')}
-                                className={`w-6 h-6 rounded text-[11px] font-bold flex items-center justify-center transition-all ${
-                                  isLost
-                                    ? 'bg-rose-600 text-white ring-1 ring-rose-400 cursor-pointer'
-                                    : isChildClosed
-                                    ? 'bg-slate-800/50 text-slate-600 cursor-not-allowed'
-                                    : 'bg-slate-800 text-slate-400 hover:text-rose-300 hover:bg-rose-950/60 cursor-pointer'
-                                }`}
-                                title="Persa (P)"
-                              >
-                                P
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setActiveFiglioEventStatus(evIndex, 'pending')}
-                                className={`w-6 h-6 rounded text-[11px] font-bold flex items-center justify-center transition-all cursor-pointer ${
-                                  ev.status === 'pending'
-                                    ? 'bg-slate-700 text-slate-300'
-                                    : 'text-slate-400 hover:text-white hover:bg-slate-800'
-                                }`}
-                                title="Reset (X)"
-                              >
-                                X
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Riga 2 Figlio: [+] | Partita | Campionato (Nazione) non modificabile */}
                         {(() => {
                           const comp = (ev.competition || '').trim();
                           const ctry = (ev.country || '').trim();
@@ -1880,47 +1899,425 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
                                 ? comp
                                 : `${comp} (${ctry})`
                               : comp || ctry;
+                          const copyKey = `${activeFiglio.code}-${ev.id}`;
+                          const isCopiedMatch = copiedFiglioMatchKey === copyKey;
+                          const hasMatchText = Boolean((ev.match || '').trim());
 
                           return (
-                            <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 pl-6 text-xs">
-                              <button
-                                type="button"
-                                disabled={isRowLocked}
-                                onClick={() => handleOpenFiglioMatchPicker(evIndex)}
-                                className={`w-6 h-6 rounded flex items-center justify-center shrink-0 shadow-xs transition-all ${
-                                  isRowLocked
-                                    ? 'bg-slate-800 text-slate-600 border border-slate-700/60 cursor-not-allowed opacity-40'
-                                    : 'bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white cursor-pointer'
-                                }`}
-                                title="Pesca partita dall'elenco Partite"
-                              >
-                                <Plus className="w-3.5 h-3.5 stroke-[3]" />
-                              </button>
+                            <>
+                              {/* Layout Desktop / Orizzontale (invariato) */}
+                              <div className="hidden md:block portrait:hidden space-y-2">
+                                {/* Riga 1 Figlio: Data | Ora | Segno | Quota | Puntata | V / P / X */}
+                                <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+                                  <div className="flex items-center gap-1 flex-wrap min-w-0">
+                                    <span
+                                      className={`font-mono text-[11px] font-bold w-5 text-center shrink-0 ${
+                                        ev.isNextToPlay ? 'text-sky-300' : 'text-slate-400'
+                                      }`}
+                                    >
+                                      #{ev.id}
+                                    </span>
 
-                              <input
-                                type="text"
-                                disabled={isRowLocked}
-                                value={ev.match}
-                                onChange={(e) =>
-                                  updateActiveFiglioEvent(evIndex, { match: e.target.value })
-                                }
-                                placeholder="Partita"
-                                className="flex-[2] min-w-[120px] bg-slate-950/80 border border-slate-800 rounded px-2 py-1 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
-                              />
+                                    {/* Data */}
+                                    <input
+                                      type="text"
+                                      disabled={isRowLocked}
+                                      value={ev.date}
+                                      onChange={(e) =>
+                                        updateActiveFiglioEvent(evIndex, { date: e.target.value })
+                                      }
+                                      placeholder="GG/MM/AA"
+                                      className="w-15 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                      title="Data"
+                                    />
 
-                              <input
-                                type="text"
-                                readOnly
-                                tabIndex={-1}
-                                value={combinedCompetition}
-                                placeholder="Campionato (Nazione)"
-                                title={
-                                  combinedCompetition ||
-                                  'Campionato (Nazione) — non modificabile manualmente'
-                                }
-                                className="flex-1 min-w-[130px] bg-slate-900/60 border border-slate-800/80 rounded px-2 py-1 text-[11px] text-slate-300 placeholder-slate-600 cursor-default select-none focus:outline-none truncate"
-                              />
-                            </div>
+                                    {/* Ora */}
+                                    <input
+                                      type="text"
+                                      disabled={isRowLocked}
+                                      value={ev.time}
+                                      onChange={(e) =>
+                                        updateActiveFiglioEvent(evIndex, { time: e.target.value })
+                                      }
+                                      placeholder="OO:MM"
+                                      className="w-11 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                      title="Ora"
+                                    />
+
+                                    {/* Segno */}
+                                    <input
+                                      type="text"
+                                      disabled={isRowLocked}
+                                      value={ev.market}
+                                      onChange={(e) =>
+                                        updateActiveFiglioEvent(evIndex, { market: e.target.value })
+                                      }
+                                      placeholder="Segno"
+                                      className="w-13 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                      title="Segno"
+                                    />
+
+                                    {/* Quota con tasti - e + */}
+                                    <div className="flex items-center gap-0.5 shrink-0">
+                                      <button
+                                        type="button"
+                                        disabled={isRowLocked}
+                                        onClick={() => {
+                                          const newOdds = Math.round((ev.odds - 0.01) * 100) / 100;
+                                          updateActiveFiglioEvent(evIndex, {
+                                            odds: Math.max(1.01, newOdds),
+                                          });
+                                        }}
+                                        className="bg-blue-950 hover:bg-blue-900 border border-blue-800 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-white font-bold text-xs w-5 h-6 rounded flex items-center justify-center cursor-pointer transition-all shrink-0 select-none"
+                                        title="Riduci quota di 0,01"
+                                      >
+                                        -
+                                      </button>
+                                      <FreeNumericInput
+                                        min={1.01}
+                                        allowDecimal
+                                        decimals={2}
+                                        disabled={isRowLocked}
+                                        value={ev.odds}
+                                        onCommit={(val) =>
+                                          updateActiveFiglioEvent(evIndex, { odds: val })
+                                        }
+                                        className="w-11 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                        title="Quota"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={isRowLocked}
+                                        onClick={() => {
+                                          const newOdds = Math.round((ev.odds + 0.01) * 100) / 100;
+                                          updateActiveFiglioEvent(evIndex, {
+                                            odds: Math.max(1.01, newOdds),
+                                          });
+                                        }}
+                                        className="bg-blue-950 hover:bg-blue-900 border border-blue-800 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-white font-bold text-xs w-5 h-6 rounded flex items-center justify-center cursor-pointer transition-all shrink-0 select-none"
+                                        title="Aumenta quota di 0,01"
+                                      >
+                                        +
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-2 ml-auto shrink-0">
+                                    {/* Puntata */}
+                                    <div className="font-mono font-bold text-xs tabular-nums text-right min-w-[54px]">
+                                      {shouldShowStake && ev.calculatedStake > 0 ? (
+                                        <span className={ev.isNextToPlay ? 'text-sky-300' : 'text-slate-100'}>
+                                          € {ev.calculatedStake.toFixed(2)}
+                                        </span>
+                                      ) : (
+                                        <span className="text-slate-600">—</span>
+                                      )}
+                                    </div>
+
+                                    {/* V / P / X */}
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={isChildClosed}
+                                        onClick={() => setActiveFiglioEventStatus(evIndex, 'won')}
+                                        className={`w-6 h-6 rounded text-[11px] font-bold flex items-center justify-center transition-all ${
+                                          isWon
+                                            ? 'bg-emerald-600 text-white ring-1 ring-emerald-400 cursor-pointer'
+                                            : isChildClosed
+                                            ? 'bg-slate-800/50 text-slate-600 cursor-not-allowed'
+                                            : 'bg-slate-800 text-slate-400 hover:text-emerald-300 hover:bg-emerald-950/60 cursor-pointer'
+                                        }`}
+                                        title="Vinta (V)"
+                                      >
+                                        V
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isChildClosed}
+                                        onClick={() => setActiveFiglioEventStatus(evIndex, 'lost')}
+                                        className={`w-6 h-6 rounded text-[11px] font-bold flex items-center justify-center transition-all ${
+                                          isLost
+                                            ? 'bg-rose-600 text-white ring-1 ring-rose-400 cursor-pointer'
+                                            : isChildClosed
+                                            ? 'bg-slate-800/50 text-slate-600 cursor-not-allowed'
+                                            : 'bg-slate-800 text-slate-400 hover:text-rose-300 hover:bg-rose-950/60 cursor-pointer'
+                                        }`}
+                                        title="Persa (P)"
+                                      >
+                                        P
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setActiveFiglioEventStatus(evIndex, 'pending')}
+                                        className={`w-6 h-6 rounded text-[11px] font-bold flex items-center justify-center transition-all cursor-pointer ${
+                                          ev.status === 'pending'
+                                            ? 'bg-slate-700 text-slate-300'
+                                            : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                                        }`}
+                                        title="Reset (X)"
+                                      >
+                                        X
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* Riga 2 Figlio: [+] | Partita | Campionato (Nazione) non modificabile */}
+                                <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 pl-6 text-xs">
+                                  <button
+                                    type="button"
+                                    disabled={isRowLocked}
+                                    onClick={() => handleOpenFiglioMatchPicker(evIndex)}
+                                    className={`w-6 h-6 rounded flex items-center justify-center shrink-0 shadow-xs transition-all ${
+                                      isRowLocked
+                                        ? 'bg-slate-800 text-slate-600 border border-slate-700/60 cursor-not-allowed opacity-40'
+                                        : 'bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white cursor-pointer'
+                                    }`}
+                                    title="Pesca partita dall'elenco Partite"
+                                  >
+                                    <Plus className="w-3.5 h-3.5 stroke-[3]" />
+                                  </button>
+
+                                  <input
+                                    type="text"
+                                    disabled={isRowLocked}
+                                    value={ev.match}
+                                    onChange={(e) =>
+                                      updateActiveFiglioEvent(evIndex, { match: e.target.value })
+                                    }
+                                    placeholder="Partita"
+                                    className="flex-[2] min-w-[120px] bg-slate-950/80 border border-slate-800 rounded px-2 py-1 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                  />
+
+                                  <input
+                                    type="text"
+                                    readOnly
+                                    tabIndex={-1}
+                                    value={combinedCompetition}
+                                    placeholder="Campionato (Nazione)"
+                                    title={
+                                      combinedCompetition ||
+                                      'Campionato (Nazione) — non modificabile manualmente'
+                                    }
+                                    className="flex-1 min-w-[130px] bg-slate-900/60 border border-slate-800/80 rounded px-2 py-1 text-[11px] text-slate-300 placeholder-slate-600 cursor-default select-none focus:outline-none truncate"
+                                  />
+                                </div>
+                              </div>
+
+                              {/* Layout Verticale / Smartphone (3 righe) */}
+                              <div className="md:hidden portrait:block space-y-1.5">
+                                {/* Riga 1 Figlio: #N | Data (8 char visibile) | Ora | Segno | - Quota + */}
+                                <div className="flex items-center justify-between gap-1 flex-nowrap text-xs">
+                                  <span
+                                    className={`font-mono text-[11px] font-bold w-5 text-center shrink-0 ${
+                                      ev.isNextToPlay ? 'text-sky-300' : 'text-slate-400'
+                                    }`}
+                                  >
+                                    #{ev.id}
+                                  </span>
+
+                                  <input
+                                    type="text"
+                                    disabled={isRowLocked}
+                                    value={ev.date}
+                                    onChange={(e) =>
+                                      updateActiveFiglioEvent(evIndex, { date: e.target.value })
+                                    }
+                                    placeholder="GG/MM/AA"
+                                    className="min-w-[66px] w-[66px] shrink-0 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                    title="Data"
+                                  />
+
+                                  <input
+                                    type="text"
+                                    disabled={isRowLocked}
+                                    value={ev.time}
+                                    onChange={(e) =>
+                                      updateActiveFiglioEvent(evIndex, { time: e.target.value })
+                                    }
+                                    placeholder="00:MM"
+                                    className="w-[42px] shrink-0 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                    title="Ora"
+                                  />
+
+                                  <input
+                                    type="text"
+                                    disabled={isRowLocked}
+                                    value={ev.market}
+                                    onChange={(e) =>
+                                      updateActiveFiglioEvent(evIndex, { market: e.target.value })
+                                    }
+                                    placeholder="Segno"
+                                    className="w-[44px] shrink-0 bg-slate-950/80 border border-slate-800 rounded px-1 py-1 text-[11px] text-center font-mono text-white placeholder-slate-600 focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                    title="Segno"
+                                  />
+
+                                  <div className="flex items-center gap-0.5 shrink-0 ml-auto">
+                                    <button
+                                      type="button"
+                                      disabled={isRowLocked}
+                                      onClick={() => {
+                                        const newOdds = Math.round((ev.odds - 0.01) * 100) / 100;
+                                        updateActiveFiglioEvent(evIndex, {
+                                          odds: Math.max(1.01, newOdds),
+                                        });
+                                      }}
+                                      className="bg-blue-950 hover:bg-blue-900 border border-blue-800 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-white font-bold text-xs w-5 h-6 rounded flex items-center justify-center cursor-pointer transition-all shrink-0 select-none"
+                                      title="Riduci quota di 0,01"
+                                    >
+                                      -
+                                    </button>
+                                    <FreeNumericInput
+                                      min={1.01}
+                                      allowDecimal
+                                      decimals={2}
+                                      disabled={isRowLocked}
+                                      value={ev.odds}
+                                      onCommit={(val) =>
+                                        updateActiveFiglioEvent(evIndex, { odds: val })
+                                      }
+                                      className="w-[40px] bg-slate-950/80 border border-slate-800 rounded px-0.5 py-1 text-[11px] text-center font-mono text-white focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                      title="Quota"
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={isRowLocked}
+                                      onClick={() => {
+                                        const newOdds = Math.round((ev.odds + 0.01) * 100) / 100;
+                                        updateActiveFiglioEvent(evIndex, {
+                                          odds: Math.max(1.01, newOdds),
+                                        });
+                                      }}
+                                      className="bg-blue-950 hover:bg-blue-900 border border-blue-800 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-white font-bold text-xs w-5 h-6 rounded flex items-center justify-center cursor-pointer transition-all shrink-0 select-none"
+                                      title="Aumenta quota di 0,01"
+                                    >
+                                      +
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {/* Riga 2 Figlio: [+] | Partita | [Copia] | Importo */}
+                                <div className="flex items-center gap-1.5 flex-nowrap text-xs">
+                                  <button
+                                    type="button"
+                                    disabled={isRowLocked}
+                                    onClick={() => handleOpenFiglioMatchPicker(evIndex)}
+                                    className={`w-6 h-6 rounded flex items-center justify-center shrink-0 shadow-xs transition-all ${
+                                      isRowLocked
+                                        ? 'bg-slate-800 text-slate-600 border border-slate-700/60 cursor-not-allowed opacity-40'
+                                        : 'bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white cursor-pointer'
+                                    }`}
+                                    title="Pesca partita dall'elenco Partite"
+                                  >
+                                    <Plus className="w-3.5 h-3.5 stroke-[3]" />
+                                  </button>
+
+                                  <input
+                                    type="text"
+                                    disabled={isRowLocked}
+                                    value={ev.match}
+                                    onChange={(e) =>
+                                      updateActiveFiglioEvent(evIndex, { match: e.target.value })
+                                    }
+                                    placeholder="Partita"
+                                    className="flex-1 min-w-0 bg-slate-950/80 border border-slate-800 rounded px-2 py-1 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-sky-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                  />
+
+                                  <button
+                                    type="button"
+                                    disabled={!hasMatchText}
+                                    onClick={() => {
+                                      const matchText = (ev.match || '').trim();
+                                      if (!matchText) return;
+                                      navigator.clipboard?.writeText(matchText);
+                                      setCopiedFiglioMatchKey(copyKey);
+                                      setTimeout(() => {
+                                        setCopiedFiglioMatchKey((curr) =>
+                                          curr === copyKey ? null : curr
+                                        );
+                                      }, 1500);
+                                    }}
+                                    className="w-6 h-6 rounded bg-slate-800/90 hover:bg-slate-700 border border-slate-700 flex items-center justify-center shrink-0 text-slate-300 hover:text-white disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                                    title={
+                                      hasMatchText
+                                        ? `Copia squadre (${ev.match.trim()})`
+                                        : 'Nessuna partita da copiare'
+                                    }
+                                  >
+                                    {isCopiedMatch ? (
+                                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                    ) : (
+                                      <Copy className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+
+                                  <div className="font-mono font-bold text-xs tabular-nums whitespace-nowrap text-right shrink-0">
+                                    {shouldShowStake && ev.calculatedStake > 0 ? (
+                                      <span className={ev.isNextToPlay ? 'text-sky-300' : 'text-slate-100'}>
+                                        € {ev.calculatedStake.toFixed(2)}
+                                      </span>
+                                    ) : (
+                                      <span className="text-slate-600">—</span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Riga 3 Figlio: Testo corsivo Campionato (Nazione) | V P X */}
+                                <div className="flex items-center justify-between gap-2 flex-nowrap text-xs">
+                                  <span
+                                    className="italic text-[11px] text-slate-400 truncate flex-1 min-w-0 pl-1"
+                                    title={combinedCompetition || ''}
+                                  >
+                                    {combinedCompetition || '—'}
+                                  </span>
+
+                                  <div className="flex items-center gap-1 shrink-0 whitespace-nowrap">
+                                    <button
+                                      type="button"
+                                      disabled={isChildClosed}
+                                      onClick={() => setActiveFiglioEventStatus(evIndex, 'won')}
+                                      className={`w-6 h-6 rounded text-[11px] font-bold flex items-center justify-center transition-all ${
+                                        isWon
+                                          ? 'bg-emerald-600 text-white ring-1 ring-emerald-400 cursor-pointer'
+                                          : isChildClosed
+                                          ? 'bg-slate-800/50 text-slate-600 cursor-not-allowed'
+                                          : 'bg-slate-800 text-slate-400 hover:text-emerald-300 hover:bg-emerald-950/60 cursor-pointer'
+                                      }`}
+                                      title="Vinta (V)"
+                                    >
+                                      V
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isChildClosed}
+                                      onClick={() => setActiveFiglioEventStatus(evIndex, 'lost')}
+                                      className={`w-6 h-6 rounded text-[11px] font-bold flex items-center justify-center transition-all ${
+                                        isLost
+                                          ? 'bg-rose-600 text-white ring-1 ring-rose-400 cursor-pointer'
+                                          : isChildClosed
+                                          ? 'bg-slate-800/50 text-slate-600 cursor-not-allowed'
+                                          : 'bg-slate-800 text-slate-400 hover:text-rose-300 hover:bg-rose-950/60 cursor-pointer'
+                                      }`}
+                                      title="Persa (P)"
+                                    >
+                                      P
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setActiveFiglioEventStatus(evIndex, 'pending')}
+                                      className={`w-6 h-6 rounded text-[11px] font-bold flex items-center justify-center transition-all cursor-pointer ${
+                                        ev.status === 'pending'
+                                          ? 'bg-slate-700 text-slate-300'
+                                          : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                                      }`}
+                                      title="Reset (X)"
+                                    >
+                                      X
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </>
                           );
                         })()}
                       </div>
