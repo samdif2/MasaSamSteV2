@@ -376,7 +376,10 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
   }, [activeFiglio, activeFiglioProgression, isActiveFiglioStarted]);
 
   // Persist helper (debounced or immediate)
-  const persistMadre = (target: MultiMadreSession, immediate = false) => {
+  const persistMadre = (
+    target: MultiMadreSession,
+    immediate = false
+  ): Promise<MultiMadreSession | null> => {
     cacheMadreLocally(target);
     try {
       localStorage.setItem(MULTI_ACTIVE_MADRE_CODE_KEY, target.code);
@@ -387,41 +390,83 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
       clearTimeout(madreSaveTimerRef.current);
       madreSaveTimerRef.current = null;
     }
-    const runSave = () => {
-      multiApi
-        .saveMadre(target)
-        .then(() => setSyncError(''))
-        .catch((err) => setSyncError(err?.message || 'Errore salvataggio Madre su Supabase'));
+    const runSave = async (): Promise<MultiMadreSession | null> => {
+      try {
+        const saved = await multiApi.saveMadre(target);
+        setSyncError('');
+        if (saved.id) {
+          setMadre((prev) =>
+            prev.code === saved.code && prev.id !== saved.id
+              ? { ...prev, id: saved.id }
+              : prev
+          );
+        }
+        return saved;
+      } catch (err: any) {
+        setSyncError(err?.message || 'Errore salvataggio Madre su Supabase');
+        return null;
+      }
     };
     if (immediate) {
-      runSave();
-    } else {
-      madreSaveTimerRef.current = setTimeout(runSave, 700);
+      return runSave();
     }
+    return new Promise((resolve) => {
+      madreSaveTimerRef.current = setTimeout(() => {
+        void runSave().then(resolve);
+      }, 700);
+    });
   };
 
-  const persistFiglio = (target: MultiFiglioSession, immediate = false) => {
+  const persistFiglio = (
+    target: MultiFiglioSession,
+    immediate = false
+  ): Promise<MultiFiglioSession | null> => {
     cacheFiglioLocally(target);
     if (figlioSaveTimerRef.current) {
       clearTimeout(figlioSaveTimerRef.current);
       figlioSaveTimerRef.current = null;
     }
-    const runSave = () => {
-      multiApi
-        .saveFiglio(target)
-        .then(() => setSyncError(''))
-        .catch((err) => setSyncError(err?.message || 'Errore salvataggio Figlio su Supabase'));
+    const runSave = async (): Promise<MultiFiglioSession | null> => {
+      try {
+        const saved = await multiApi.saveFiglio(target);
+        setSyncError('');
+        if (saved.id || saved.madreId) {
+          setFigliByIndex((prev) => {
+            const existing = prev[saved.eventoIndex];
+            if (!existing || existing.code !== saved.code) return prev;
+            if (existing.id === saved.id && existing.madreId === saved.madreId) return prev;
+            return {
+              ...prev,
+              [saved.eventoIndex]: {
+                ...existing,
+                id: saved.id ?? existing.id,
+                madreId: saved.madreId ?? existing.madreId,
+              },
+            };
+          });
+        }
+        return saved;
+      } catch (err: any) {
+        setSyncError(err?.message || 'Errore salvataggio Figlio su Supabase');
+        return null;
+      }
     };
     if (immediate) {
-      runSave();
-    } else {
-      figlioSaveTimerRef.current = setTimeout(runSave, 700);
+      return runSave();
     }
+    return new Promise((resolve) => {
+      figlioSaveTimerRef.current = setTimeout(() => {
+        void runSave().then(resolve);
+      }, 700);
+    });
   };
 
-  const loadFigliForMadre = async (madreCode: string): Promise<Record<number, MultiFiglioSession>> => {
+  const loadFigliForMadre = async (
+    madreCode: string,
+    madreId?: string
+  ): Promise<Record<number, MultiFiglioSession>> => {
     try {
-      const list = await multiApi.listFigliByMadre(madreCode);
+      const list = await multiApi.listFigliByMadre(madreCode, madreId);
       const map: Record<number, MultiFiglioSession> = {};
       for (const f of list) {
         map[f.eventoIndex] = f;
@@ -482,8 +527,9 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
     return 0;
   };
 
-  // Apre (o crea automaticamente se mancante) il Figlio corrispondente all'indice `index` della Madre
-  const openFiglioForMadreState = (
+  // Apre (o crea automaticamente se mancante) il Figlio corrispondente all'indice `index` della Madre,
+  // assicurandosi sempre che la Madre sia prima salvata su Supabase con un id (uuid) valido.
+  const openFiglioForMadreState = async (
     targetMadre: MultiMadreSession,
     currentFigliMap: Record<number, MultiFiglioSession>,
     index: number
@@ -492,13 +538,22 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
       setActiveEventIndex(null);
       return;
     }
+
+    let resolvedMadre = targetMadre;
+    if (!resolvedMadre.id) {
+      const savedMadre = await persistMadre(resolvedMadre, true);
+      if (savedMadre) {
+        resolvedMadre = savedMadre;
+      }
+    }
+
     const evalMadre = evaluateMadreProgression(
-      targetMadre,
+      resolvedMadre,
       calculateStake,
       calculatePotentialPayout
     );
     const eventoIdx = index + 1;
-    const madreEv = targetMadre.events[index];
+    const madreEv = resolvedMadre.events[index];
     const evalEv = evalMadre.evaluatedEvents[index];
     if (!madreEv || !evalEv) {
       setActiveEventIndex(null);
@@ -510,18 +565,25 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
       const childHasStarted = existing.events.some(
         (ev) => ev.status === 'won' || ev.status === 'lost'
       );
-      if (
+      const needsBankrollSync =
         !childHasStarted &&
         existing.status === 'in_progress' &&
         evalEv.calculatedStake > 0 &&
-        Math.abs(existing.config.initialBankroll - evalEv.calculatedStake) > 0.001
-      ) {
+        Math.abs(existing.config.initialBankroll - evalEv.calculatedStake) > 0.001;
+      const needsMadreIdSync = Boolean(resolvedMadre.id && !existing.madreId);
+
+      if (needsBankrollSync || needsMadreIdSync) {
         const updatedExisting: MultiFiglioSession = {
           ...existing,
-          config: { ...existing.config, initialBankroll: evalEv.calculatedStake },
+          madreId: existing.madreId || resolvedMadre.id,
+          config: needsBankrollSync
+            ? { ...existing.config, initialBankroll: evalEv.calculatedStake }
+            : existing.config,
         };
         setFigliByIndex((prev) => ({ ...prev, [eventoIdx]: updatedExisting }));
-        persistFiglio(updatedExisting, true);
+        if (resolvedMadre.id) {
+          await persistFiglio(updatedExisting, true);
+        }
       }
       setActiveEventIndex(index);
       return;
@@ -530,14 +592,30 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
     const childBankroll =
       evalEv.calculatedStake > 0
         ? evalEv.calculatedStake
-        : Math.max(1, madreEv.placedStake || targetMadre.config.initialBankroll);
+        : Math.max(1, madreEv.placedStake || resolvedMadre.config.initialBankroll);
 
-    const figlioCode = madreEv.figlioCode || `${targetMadre.code}-F${eventoIdx}`;
+    const figlioCode = madreEv.figlioCode || `${resolvedMadre.code}-F${eventoIdx}`;
     const figlioTitle = madreEv.figlioTitle || `Figlio #${eventoIdx}`;
+
+    if (!madreEv.figlioCode || !madreEv.figlioTitle) {
+      const nextEvents = [...resolvedMadre.events];
+      nextEvents[index] = {
+        ...madreEv,
+        figlioCode,
+        figlioTitle,
+      };
+      const updatedMadre = { ...resolvedMadre, events: nextEvents };
+      setMadre(updatedMadre);
+      const savedUpdated = await persistMadre(updatedMadre, true);
+      if (savedUpdated) {
+        resolvedMadre = savedUpdated;
+      }
+    }
 
     const newFiglio: MultiFiglioSession = {
       code: figlioCode,
-      madreCode: targetMadre.code,
+      madreId: resolvedMadre.id,
+      madreCode: resolvedMadre.code,
       eventoIndex: eventoIdx,
       title: figlioTitle,
       config: {
@@ -553,18 +631,11 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
 
     setFigliByIndex((prev) => ({ ...prev, [eventoIdx]: newFiglio }));
     setActiveEventIndex(index);
-    persistFiglio(newFiglio, true);
 
-    if (!madreEv.figlioCode || !madreEv.figlioTitle) {
-      const nextEvents = [...targetMadre.events];
-      nextEvents[index] = {
-        ...madreEv,
-        figlioCode,
-        figlioTitle,
-      };
-      const updatedMadre = { ...targetMadre, events: nextEvents };
-      setMadre(updatedMadre);
-      persistMadre(updatedMadre, true);
+    if (resolvedMadre.id) {
+      await persistFiglio(newFiglio, true);
+    } else {
+      cacheFiglioLocally(newFiglio);
     }
   };
 
@@ -593,13 +664,13 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
 
         if (chosen) {
           setMadre(chosen);
-          const loadedFigliMap = await loadFigliForMadre(chosen.code);
+          const loadedFigliMap = await loadFigliForMadre(chosen.code, chosen.id);
           if (!cancelled) {
             const targetIdx = pickDefaultFiglioIndex(chosen, loadedFigliMap);
-            openFiglioForMadreState(chosen, loadedFigliMap, targetIdx);
+            await openFiglioForMadreState(chosen, loadedFigliMap, targetIdx);
           }
         } else {
-          // Prima inizializzazione: crea e salva la prima Madre di default
+          // Prima inizializzazione: salva prima la Madre per ottenere id (uuid) e poi crea/salva Figlio #1
           const newCode = generateSyncCode();
           const initialMadre: MultiMadreSession = {
             code: newCode,
@@ -615,8 +686,10 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
           };
           setMadre(initialMadre);
           setFigliByIndex({});
-          persistMadre(initialMadre, true);
-          openFiglioForMadreState(initialMadre, {}, 0);
+          const savedMadre = await persistMadre(initialMadre, true);
+          if (!cancelled) {
+            await openFiglioForMadreState(savedMadre || initialMadre, {}, 0);
+          }
         }
       } catch (err: any) {
         if (!cancelled) {
@@ -635,8 +708,8 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
     };
   }, []);
 
-  // Create a brand new Masaniello Madre
-  const handleCreateNewMadre = () => {
+  // Create a brand new Masaniello Madre (salva prima Madre -> ottieni id uuid -> poi salva Figlio #1)
+  const handleCreateNewMadre = async () => {
     const newCode = generateSyncCode();
     const nextMadre: MultiMadreSession = {
       code: newCode,
@@ -652,8 +725,8 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
     };
     setMadre(nextMadre);
     setFigliByIndex({});
-    persistMadre(nextMadre, true);
-    openFiglioForMadreState(nextMadre, {}, 0);
+    const savedMadre = await persistMadre(nextMadre, true);
+    await openFiglioForMadreState(savedMadre || nextMadre, {}, 0);
   };
 
   const handleOpenMadriList = async () => {
@@ -678,9 +751,9 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
     } catch {
       // ignore
     }
-    const loadedFigliMap = await loadFigliForMadre(selected.code);
+    const loadedFigliMap = await loadFigliForMadre(selected.code, selected.id);
     const targetIdx = pickDefaultFiglioIndex(selected, loadedFigliMap);
-    openFiglioForMadreState(selected, loadedFigliMap, targetIdx);
+    await openFiglioForMadreState(selected, loadedFigliMap, targetIdx);
   };
 
   // Update Madre config (only when unlocked)
@@ -697,12 +770,12 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
           : ev
       );
       const nextMadre = { ...prev, config: nextConfig, events: nextEvents };
-      persistMadre(nextMadre);
+      void persistMadre(nextMadre);
       return nextMadre;
     });
   };
 
-  const handleGenerateMadreEvents = (e?: React.FormEvent) => {
+  const handleGenerateMadreEvents = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (isMadreStarted) return;
     const nextEvents = createDefaultMadreEvents(
@@ -713,8 +786,8 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
     const nextMadre = { ...madre, events: nextEvents };
     setMadre(nextMadre);
     setFigliByIndex({});
-    persistMadre(nextMadre, true);
-    openFiglioForMadreState(nextMadre, {}, 0);
+    const savedMadre = await persistMadre(nextMadre, true);
+    await openFiglioForMadreState(savedMadre || nextMadre, {}, 0);
   };
 
   // Helper: check whether a specific Mother event has a Figlio currently in progress (started & not closed)
@@ -774,74 +847,17 @@ export const MultiModeView: React.FC<MultiModeViewProps> = ({
     if (targetStake > 0 && Math.abs(currentChild.config.initialBankroll - targetStake) > 0.001) {
       const syncedChild: MultiFiglioSession = {
         ...currentChild,
+        madreId: currentChild.madreId || madre.id,
         config: { ...currentChild.config, initialBankroll: targetStake },
       };
       setFigliByIndex((prev) => ({ ...prev, [eventoIdx]: syncedChild }));
-      persistFiglio(syncedChild);
+      void persistFiglio(syncedChild);
     }
   }, [madreProgression, activeEventIndex]);
 
   // Open or auto-create Masaniello Figlio for Mother event `index` (0-based)
   const handleOpenFiglio = (index: number) => {
-    const eventoIdx = index + 1;
-    const madreEv = madre.events[index];
-    const evalEv = madreProgression.evaluatedEvents[index];
-    if (!madreEv || !evalEv) return;
-
-    const existing = figliByIndex[eventoIdx];
-    if (existing) {
-      const childHasStarted = existing.events.some((ev) => ev.status === 'won' || ev.status === 'lost');
-      if (!childHasStarted && existing.status === 'in_progress' && evalEv.calculatedStake > 0) {
-        const updatedExisting: MultiFiglioSession = {
-          ...existing,
-          config: { ...existing.config, initialBankroll: evalEv.calculatedStake },
-        };
-        setFigliByIndex((prev) => ({ ...prev, [eventoIdx]: updatedExisting }));
-        persistFiglio(updatedExisting, true);
-      }
-      setActiveEventIndex(index);
-      return;
-    }
-
-    const childBankroll =
-      evalEv.calculatedStake > 0
-        ? evalEv.calculatedStake
-        : Math.max(1, madreEv.placedStake || madre.config.initialBankroll);
-
-    const figlioCode = madreEv.figlioCode || `${madre.code}-F${eventoIdx}`;
-    const figlioTitle = madreEv.figlioTitle || `Figlio #${eventoIdx}`;
-
-    const newFiglio: MultiFiglioSession = {
-      code: figlioCode,
-      madreCode: madre.code,
-      eventoIndex: eventoIdx,
-      title: figlioTitle,
-      config: {
-        initialBankroll: Math.round(childBankroll * 100) / 100,
-        totalEvents: 6,
-        expectedWins: 1,
-        averageOdds: 3.0,
-      },
-      events: createDefaultFiglioEvents(6, 3.0),
-      status: 'in_progress',
-      updatedAt: new Date().toISOString(),
-    };
-
-    setFigliByIndex((prev) => ({ ...prev, [eventoIdx]: newFiglio }));
-    setActiveEventIndex(index);
-    persistFiglio(newFiglio, true);
-
-    if (!madreEv.figlioCode || !madreEv.figlioTitle) {
-      const nextEvents = [...madre.events];
-      nextEvents[index] = {
-        ...madreEv,
-        figlioCode,
-        figlioTitle,
-      };
-      const updatedMadre = { ...madre, events: nextEvents };
-      setMadre(updatedMadre);
-      persistMadre(updatedMadre, true);
-    }
+    void openFiglioForMadreState(madre, figliByIndex, index);
   };
 
   // Figlio updates

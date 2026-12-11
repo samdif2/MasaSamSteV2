@@ -19,6 +19,7 @@ export interface MultiMadreEvent {
 }
 
 export interface MultiMadreSession {
+  id?: string;
   code: string;
   title: string;
   config: MultiMadreConfig;
@@ -47,7 +48,9 @@ export interface MultiFiglioEvent {
 }
 
 export interface MultiFiglioSession {
+  id?: string;
   code: string;
+  madreId?: string;
   madreCode: string;
   eventoIndex: number; // 1-based event index in Madre
   title: string;
@@ -216,6 +219,7 @@ export function mapRowToMadreSession(row: any): MultiMadreSession {
       : createDefaultMadreEvents(config.totalEvents, config.averageOdds, code);
 
   return {
+    id: row.id ? String(row.id) : undefined,
     code,
     title,
     config,
@@ -227,6 +231,11 @@ export function mapRowToMadreSession(row: any): MultiMadreSession {
 export function mapRowToFiglioSession(row: any): MultiFiglioSession {
   const code = String(row.codice || row.code || '').trim().toUpperCase();
   const rawState = parseJsonField(row.dettaglio_eventi ?? row.state ?? row.dati) || {};
+  const madreId = row.madre_id
+    ? String(row.madre_id)
+    : rawState.madreId
+    ? String(rawState.madreId)
+    : undefined;
   const madreCode = String(row.madre_codice || rawState.madreCode || '').trim().toUpperCase();
   const eventoIndex = Number(row.evento_index ?? rawState.eventoIndex) || 1;
   const title = String(row.titolo || row.nome || rawState.title || `Figlio #${eventoIndex}`).trim();
@@ -265,7 +274,9 @@ export function mapRowToFiglioSession(row: any): MultiFiglioSession {
       : 'in_progress';
 
   return {
+    id: row.id ? String(row.id) : undefined,
     code,
+    madreId,
     madreCode,
     eventoIndex,
     title,
@@ -277,14 +288,38 @@ export function mapRowToFiglioSession(row: any): MultiFiglioSession {
 }
 
 /**
+ * Traccia i salvataggi in corso delle Madri per evitare race condition quando un Figlio
+ * viene salvato subito dopo la creazione/generazione della Madre.
+ */
+const pendingMadreSaves = new Map<string, Promise<MultiMadreSession>>();
+
+async function resolveMadreIdFromDb(madreCode: string): Promise<string | undefined> {
+  const client = getSupabaseClient();
+  if (!client) return undefined;
+  const cleanMadre = madreCode.trim().toUpperCase();
+  if (!cleanMadre) return undefined;
+
+  const { data, error } = await client
+    .from('masanielli_multi_madri')
+    .select('id')
+    .eq('codice', cleanMadre)
+    .maybeSingle();
+
+  if (!error && data?.id) {
+    return String(data.id);
+  }
+  return undefined;
+}
+
+/**
  * Esegue upsert resiliente su Supabase gestendo automaticamente eventuali colonne opzionali non presenti nello schema
- * o assenza del vincolo unique per onConflict.
+ * o assenza del vincolo unique per onConflict, restituendo sempre il record salvato (incluso l'id uuid).
  */
 async function resilientUpsert(
   table: string,
   initialPayload: Record<string, any>,
   requiredKeys: string[] = ['codice', 'dettaglio_eventi']
-): Promise<void> {
+): Promise<any> {
   const client = getSupabaseClient();
   if (!client) {
     throw new Error('Supabase non configurato.');
@@ -292,7 +327,14 @@ async function resilientUpsert(
 
   let payload = { ...initialPayload };
   for (let attempt = 0; attempt < 8; attempt++) {
-    let { error } = await client.from(table).upsert(payload, { onConflict: 'codice' });
+    const upsertRes = await client
+      .from(table)
+      .upsert(payload, { onConflict: 'codice' })
+      .select('*')
+      .maybeSingle();
+
+    let savedRow = upsertRes.data;
+    let error = upsertRes.error;
 
     if (error) {
       const msg = error.message || '';
@@ -308,24 +350,45 @@ async function resilientUpsert(
         }
       }
 
-      // Fallback update/insert se il vincolo onConflict non è presente
-      const { data: existing, error: selErr } = await client
+      // Fallback update/insert se il vincolo onConflict su codice non è presente o ha conflitto su (madre_id, evento_index)
+      let existingId: string | undefined;
+      const byCode = await client
         .from(table)
-        .select('codice')
+        .select('id, codice')
         .eq('codice', payload.codice)
         .maybeSingle();
 
-      if (!selErr) {
-        if (existing) {
-          const { error: updErr } = await client
-            .from(table)
-            .update(payload)
-            .eq('codice', payload.codice);
-          error = updErr;
-        } else {
-          const { error: insErr } = await client.from(table).insert(payload);
-          error = insErr;
+      if (!byCode.error && byCode.data?.id) {
+        existingId = String(byCode.data.id);
+      } else if (
+        table === 'masanielli_multi_figli' &&
+        payload.madre_id &&
+        payload.evento_index !== undefined
+      ) {
+        const byParentSlot = await client
+          .from(table)
+          .select('id')
+          .eq('madre_id', payload.madre_id)
+          .eq('evento_index', payload.evento_index)
+          .maybeSingle();
+        if (!byParentSlot.error && byParentSlot.data?.id) {
+          existingId = String(byParentSlot.data.id);
         }
+      }
+
+      if (existingId) {
+        const updRes = await client
+          .from(table)
+          .update(payload)
+          .eq('id', existingId)
+          .select('*')
+          .maybeSingle();
+        savedRow = updRes.data;
+        error = updRes.error;
+      } else {
+        const insRes = await client.from(table).insert(payload).select('*').maybeSingle();
+        savedRow = insRes.data;
+        error = insRes.error;
       }
 
       if (error) {
@@ -333,7 +396,12 @@ async function resilientUpsert(
         const retryMissing =
           retryMsg.match(/Could not find the '([^']+)' column/i) ||
           retryMsg.match(/column "([^"]+)" of relation/i);
-        if (retryMissing && retryMissing[1] && !requiredKeys.includes(retryMissing[1]) && retryMissing[1] in payload) {
+        if (
+          retryMissing &&
+          retryMissing[1] &&
+          !requiredKeys.includes(retryMissing[1]) &&
+          retryMissing[1] in payload
+        ) {
           delete payload[retryMissing[1]];
           continue;
         }
@@ -341,8 +409,21 @@ async function resilientUpsert(
       }
     }
 
-    return;
+    if (!savedRow && payload.codice) {
+      const refetch = await client
+        .from(table)
+        .select('*')
+        .eq('codice', payload.codice)
+        .maybeSingle();
+      if (!refetch.error && refetch.data) {
+        savedRow = refetch.data;
+      }
+    }
+
+    return savedRow || null;
   }
+
+  return null;
 }
 
 export const multiApi = {
@@ -378,58 +459,98 @@ export const multiApi = {
 
   async saveMadre(session: MultiMadreSession): Promise<MultiMadreSession> {
     const cleanCode = session.code.trim().toUpperCase();
-    const now = new Date().toISOString();
-    const updated: MultiMadreSession = {
-      ...session,
-      code: cleanCode,
-      updatedAt: now,
-    };
+    const run = (async (): Promise<MultiMadreSession> => {
+      const now = new Date().toISOString();
+      const draft: MultiMadreSession = {
+        ...session,
+        code: cleanCode,
+        updatedAt: now,
+      };
 
-    cacheMadreLocally(updated);
+      cacheMadreLocally(draft);
 
-    const payload = {
-      codice: cleanCode,
-      titolo: updated.title,
-      cassa: Number(updated.config.initialBankroll) || 100,
-      puntate: Number(updated.config.totalEvents) || 10,
-      dettaglio_eventi: {
-        title: updated.title,
-        config: updated.config,
-        events: updated.events,
-      },
-      updated_at: now,
-    };
+      const payload = {
+        codice: cleanCode,
+        titolo: draft.title,
+        cassa: Number(draft.config.initialBankroll) || 100,
+        puntate: Number(draft.config.totalEvents) || 10,
+        dettaglio_eventi: {
+          title: draft.title,
+          config: draft.config,
+          events: draft.events,
+        },
+        updated_at: now,
+      };
 
-    await resilientUpsert('masanielli_multi_madri', payload, ['codice', 'dettaglio_eventi']);
-    return updated;
+      const savedRow = await resilientUpsert('masanielli_multi_madri', payload, [
+        'codice',
+        'dettaglio_eventi',
+      ]);
+      const resolvedId =
+        (savedRow?.id ? String(savedRow.id) : undefined) ||
+        draft.id ||
+        (await resolveMadreIdFromDb(cleanCode));
+
+      const updated: MultiMadreSession = {
+        ...draft,
+        id: resolvedId,
+      };
+      cacheMadreLocally(updated);
+      return updated;
+    })();
+
+    pendingMadreSaves.set(cleanCode, run);
+    try {
+      return await run;
+    } finally {
+      if (pendingMadreSaves.get(cleanCode) === run) {
+        pendingMadreSaves.delete(cleanCode);
+      }
+    }
   },
 
-  async listFigliByMadre(madreCode: string): Promise<MultiFiglioSession[]> {
+  async listFigliByMadre(madreCode: string, madreId?: string): Promise<MultiFiglioSession[]> {
     const cleanMadre = madreCode.trim().toUpperCase();
     const localList = getCachedFigliForMadreLocally(cleanMadre);
     const client = getSupabaseClient();
     if (!client) return localList;
 
     let rows: any[] = [];
-    const { data, error } = await client
-      .from('masanielli_multi_figli')
-      .select('*')
-      .eq('madre_codice', cleanMadre);
-
-    if (error) {
-      // Fallback se la colonna madre_codice non esistesse: seleziona tutti e filtra lato client su dettaglio_eventi.madreCode
-      const fallback = await client.from('masanielli_multi_figli').select('*');
-      if (fallback.error) {
-        throw new Error(`Errore lettura masanielli_multi_figli: ${fallback.error.message}`);
+    if (madreId) {
+      const byId = await client
+        .from('masanielli_multi_figli')
+        .select('*')
+        .eq('madre_id', madreId);
+      if (!byId.error && Array.isArray(byId.data)) {
+        rows = byId.data;
       }
-      rows = Array.isArray(fallback.data) ? fallback.data : [];
-    } else {
-      rows = Array.isArray(data) ? data : [];
+    }
+
+    if (rows.length === 0) {
+      const { data, error } = await client
+        .from('masanielli_multi_figli')
+        .select('*')
+        .eq('madre_codice', cleanMadre);
+
+      if (error) {
+        const fallback = await client.from('masanielli_multi_figli').select('*');
+        if (fallback.error) {
+          throw new Error(`Errore lettura masanielli_multi_figli: ${fallback.error.message}`);
+        }
+        rows = Array.isArray(fallback.data) ? fallback.data : [];
+      } else {
+        rows = Array.isArray(data) ? data : [];
+      }
     }
 
     const remoteList = rows
       .map(mapRowToFiglioSession)
-      .filter((f) => f.madreCode.toUpperCase() === cleanMadre || f.code.startsWith(`${cleanMadre}-F`));
+      .filter(
+        (f) =>
+          (madreId && f.madreId === madreId) ||
+          f.madreCode.toUpperCase() === cleanMadre ||
+          f.code.startsWith(`${cleanMadre}-F`)
+      );
 
     const merged = new Map<string, MultiFiglioSession>();
     for (const f of localList) merged.set(f.code.toUpperCase(), f);
@@ -444,36 +565,73 @@ export const multiApi = {
   async saveFiglio(session: MultiFiglioSession): Promise<MultiFiglioSession> {
     const cleanCode = session.code.trim().toUpperCase();
     const cleanMadre = session.madreCode.trim().toUpperCase();
+
+    // Attendi l'eventuale salvataggio in corso della Madre per ottenere il madre_id (uuid) reale
+    let pendingMadre: MultiMadreSession | undefined;
+    const inFlight = pendingMadreSaves.get(cleanMadre);
+    if (inFlight) {
+      try {
+        pendingMadre = await inFlight;
+      } catch {
+        // gestito sotto tramite lookup o errore esplicito
+      }
+    }
+
+    const resolvedMadreId =
+      (session.madreId && session.madreId.trim()) ||
+      (pendingMadre?.id && pendingMadre.id.trim()) ||
+      (await resolveMadreIdFromDb(cleanMadre));
+
+    if (!resolvedMadreId) {
+      throw new Error(
+        `Impossibile salvare il Figlio (${cleanCode}): madre_id non trovato su masanielli_multi_madri per la Madre ${cleanMadre}.`
+      );
+    }
+
     const now = new Date().toISOString();
-    const updated: MultiFiglioSession = {
+    const draft: MultiFiglioSession = {
       ...session,
       code: cleanCode,
+      madreId: resolvedMadreId,
       madreCode: cleanMadre,
       updatedAt: now,
     };
 
-    cacheFiglioLocally(updated);
+    cacheFiglioLocally(draft);
 
     const payload = {
       codice: cleanCode,
+      madre_id: resolvedMadreId,
       madre_codice: cleanMadre,
-      evento_index: updated.eventoIndex,
-      titolo: updated.title,
-      cassa: Number(updated.config.initialBankroll) || 0,
-      puntate: Number(updated.config.totalEvents) || 6,
-      stato: updated.status,
+      evento_index: draft.eventoIndex,
+      titolo: draft.title,
+      cassa: Number(draft.config.initialBankroll) || 0,
+      puntate: Number(draft.config.totalEvents) || 6,
+      stato: draft.status,
       dettaglio_eventi: {
-        title: updated.title,
+        title: draft.title,
+        madreId: resolvedMadreId,
         madreCode: cleanMadre,
-        eventoIndex: updated.eventoIndex,
-        status: updated.status,
-        config: updated.config,
-        events: updated.events,
+        eventoIndex: draft.eventoIndex,
+        status: draft.status,
+        config: draft.config,
+        events: draft.events,
       },
       updated_at: now,
     };
 
-    await resilientUpsert('masanielli_multi_figli', payload, ['codice', 'dettaglio_eventi']);
+    const savedRow = await resilientUpsert('masanielli_multi_figli', payload, [
+      'codice',
+      'madre_id',
+      'dettaglio_eventi',
+    ]);
+
+    const updated: MultiFiglioSession = {
+      ...draft,
+      id: savedRow?.id ? String(savedRow.id) : draft.id,
+      madreId: savedRow?.madre_id ? String(savedRow.madre_id) : resolvedMadreId,
+    };
+    cacheFiglioLocally(updated);
     return updated;
   },
 };
